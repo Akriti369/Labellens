@@ -1,0 +1,26 @@
+# Dependencies & build artifacts
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+apps/web/dist/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Private customer dataset, OCR cache, ground truth & evaluation outputs
+data/private/
+data/private/**
+!data/private/.gitkeep
+!data/private/*/.gitkeep
+
+# Model caches & temporary uploads
+.paddleocr/
+.paddlex/
+models/
+tmp/
+uploads/
+*.log

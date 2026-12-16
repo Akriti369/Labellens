@@ -1,0 +1,8 @@
+{
+  "name": "labellens-server",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "bun test src/modules/label-scan/domain"
+  }
+}

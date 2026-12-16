@@ -1,0 +1,131 @@
+[
+  {
+    "id": "page8-synthetic-from",
+    "title": "Page 8 Synthetic Bug (From:)",
+    "description": "Receiver has no phone; Sender below has Mobile: 9876543210.",
+    "expectedReceiverPhone": null,
+    "expectedNeedsReview": true,
+    "lines": [
+      { "text": "To: Example Store", "score": 0.99, "box": [10, 10, 330, 40] },
+      { "text": "12 Sample Road", "score": 0.99, "box": [10, 55, 330, 85] },
+      { "text": "Mumbai 400001", "score": 0.99, "box": [10, 100, 330, 130] },
+      { "text": "From:", "score": 0.99, "box": [10, 145, 330, 175] },
+      { "text": "Demo Sender", "score": 0.99, "box": [10, 190, 330, 220] },
+      { "text": "Mobile: 9876543210", "score": 0.99, "box": [10, 235, 330, 265] }
+    ],
+    "barcodes": []
+  },
+  {
+    "id": "sender-heading-sender",
+    "title": "Only Sender Has Phone (Sender:)",
+    "description": "Sender heading variant 'Sender:' with no receiver phone.",
+    "expectedReceiverPhone": null,
+    "expectedNeedsReview": true,
+    "lines": [
+      { "text": "To: Example Store", "score": 0.98, "box": [10, 10, 330, 40] },
+      { "text": "12 Sample Road, Mumbai 400001", "score": 0.98, "box": [10, 55, 330, 85] },
+      { "text": "Sender: Demo Dispatch", "score": 0.98, "box": [10, 110, 330, 140] },
+      { "text": "Phone: 9876543210", "score": 0.98, "box": [10, 155, 330, 185] }
+    ],
+    "barcodes": []
+  },
+  {
+    "id": "sender-heading-return-to",
+    "title": "Only Sender Has Phone (Return to:)",
+    "description": "Sender heading variant 'Return to:' with no receiver phone.",
+    "expectedReceiverPhone": null,
+    "expectedNeedsReview": true,
+    "lines": [
+      { "text": "Ship To: Horizon Retail", "score": 0.97, "box": [10, 10, 330, 40] },
+      { "text": "Pune 411001", "score": 0.97, "box": [10, 55, 330, 85] },
+      { "text": "Return to: Central Warehouse", "score": 0.97, "box": [10, 110, 330, 140] },
+      { "text": "Mob: 9876543210", "score": 0.97, "box": [10, 155, 330, 185] }
+    ],
+    "barcodes": []
+  },
+  {
+    "id": "both-phones-receiver-above",
+    "title": "Both Have Phones (Receiver Above Sender)",
+    "description": "Receiver phone appears above Sender phone; must preserve receiver phone.",
+    "expectedReceiverPhone": "9123456789",
+    "expectedNeedsReview": false,
+    "lines": [
+      { "text": "To: Example Store", "score": 0.99, "box": [10, 10, 330, 40] },
+      { "text": "Mumbai 400001", "score": 0.99, "box": [10, 55, 330, 85] },
+      { "text": "Phone: 9123456789", "score": 0.99, "box": [10, 100, 330, 130] },
+      { "text": "From: Demo Sender", "score": 0.99, "box": [10, 155, 330, 185] },
+      { "text": "Mobile: 9876543210", "score": 0.99, "box": [10, 200, 330, 230] }
+    ],
+    "barcodes": []
+  },
+  {
+    "id": "both-phones-sender-above",
+    "title": "Both Have Phones (Sender Above Receiver)",
+    "description": "Reversed block order: Sender appears above Receiver.",
+    "expectedReceiverPhone": "9123456789",
+    "expectedNeedsReview": false,
+    "lines": [
+      { "text": "From: Demo Sender", "score": 0.99, "box": [10, 10, 330, 40] },
+      { "text": "Mobile: 9876543210", "score": 0.99, "box": [10, 55, 330, 85] },
+      { "text": "To: Example Store", "score": 0.99, "box": [10, 110, 330, 140] },
+      { "text": "Mumbai 400001", "score": 0.99, "box": [10, 155, 330, 185] },
+      { "text": "Phone: 9123456789", "score": 0.99, "box": [10, 200, 330, 230] }
+    ],
+    "barcodes": []
+  },
+  {
+    "id": "only-receiver-separate-line",
+    "title": "Only Receiver Phone (Separate Line)",
+    "description": "Receiver phone number appears on a separate line below 'Mobile:'.",
+    "expectedReceiverPhone": "9774169401",
+    "expectedNeedsReview": false,
+    "lines": [
+      { "text": "To: North East Traders", "score": 0.98, "box": [10, 10, 330, 40] },
+      { "text": "Imphal 795001", "score": 0.98, "box": [10, 55, 330, 85] },
+      { "text": "Mobile:", "score": 0.98, "box": [10, 100, 330, 130] },
+      { "text": "+91 97741 69401", "score": 0.98, "box": [10, 145, 330, 175] }
+    ],
+    "barcodes": []
+  },
+  {
+    "id": "side-by-side-columns",
+    "title": "Side-by-Side Address Columns",
+    "description": "Consignee on left without phone; Sender on right with phone.",
+    "expectedReceiverPhone": null,
+    "expectedNeedsReview": true,
+    "lines": [
+      { "text": "Consignee (Ship to)", "score": 0.98, "box": [10, 20, 260, 45] },
+      { "text": "Example Logistics Pvt Ltd", "score": 0.98, "box": [10, 50, 260, 75] },
+      { "text": "Delhi 110077", "score": 0.98, "box": [10, 80, 260, 105] },
+      { "text": "Sender: Demo Hub", "score": 0.98, "box": [340, 20, 620, 45] },
+      { "text": "Contact: +91-7604014592", "score": 0.98, "box": [340, 50, 620, 75] }
+    ],
+    "barcodes": []
+  },
+  {
+    "id": "awb-resembling-mobile",
+    "title": "No Phone — AWB Resembling Mobile",
+    "description": "10-digit AWB starting with 9 must never be substituted as receiver phone.",
+    "expectedReceiverPhone": null,
+    "expectedNeedsReview": true,
+    "lines": [
+      { "text": "To: Example Store", "score": 0.99, "box": [10, 10, 330, 40] },
+      { "text": "Mumbai 400001", "score": 0.99, "box": [10, 55, 330, 85] },
+      { "text": "AWB: 9876543210", "score": 0.99, "box": [10, 100, 330, 130] }
+    ],
+    "barcodes": [{ "value": "9876543210" }]
+  },
+  {
+    "id": "low-confidence-phone",
+    "title": "Low-Confidence Phone Candidate",
+    "description": "Receiver phone with 0.72 OCR score is extracted but flagged for manual review.",
+    "expectedReceiverPhone": "9876543210",
+    "expectedNeedsReview": true,
+    "lines": [
+      { "text": "To: Example Store", "score": 0.97, "box": [10, 10, 330, 40] },
+      { "text": "Mumbai 400001", "score": 0.97, "box": [10, 55, 330, 85] },
+      { "text": "Mobile: 9876543210", "score": 0.72, "box": [10, 100, 330, 130] }
+    ],
+    "barcodes": []
+  }
+]
