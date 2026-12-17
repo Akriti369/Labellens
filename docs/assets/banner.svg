@@ -1,0 +1,23 @@
+<svg width="1100" height="220" viewBox="0 0 1100 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1100" height="220" rx="14" fill="#F7FAF9" stroke="#DCE8E5" stroke-width="1.5"/>
+  <!-- Subtle corner scanning brackets -->
+  <path d="M24 54V28C24 25.79 25.79 24 28 24H54" stroke="#14B8A6" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+  <path d="M1046 24H1072C1074.21 24 1076 25.79 1076 28V54" stroke="#14B8A6" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+  <path d="M24 166V192C24 194.21 25.79 196 28 196H54" stroke="#14B8A6" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+  <path d="M1046 196H1072C1074.21 196 1076 194.21 1076 192V166" stroke="#14B8A6" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+
+  <!-- LabelLens Logo Mark -->
+  <g transform="translate(88, 66)">
+    <path d="M8 24V11C8 9.34 9.34 8 11 8H24" stroke="#0F766E" stroke-width="4" stroke-linecap="round"/>
+    <path d="M64 8H77C78.66 8 80 9.34 80 11V24" stroke="#0F766E" stroke-width="4" stroke-linecap="round"/>
+    <path d="M8 64V77C8 78.66 9.34 80 11 80H24" stroke="#0F766E" stroke-width="4" stroke-linecap="round"/>
+    <path d="M64 80H77C78.66 80 80 78.66 80 77V64" stroke="#0F766E" stroke-width="4" stroke-linecap="round"/>
+    <rect x="22" y="22" width="44" height="44" rx="5" fill="#CCFBF1" stroke="#134E4A" stroke-width="3"/>
+    <path d="M35 22V37L44 32L53 37V22" stroke="#0F766E" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Title and Tagline -->
+  <text x="208" y="102" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="44" font-weight="800" fill="#134E4A" letter-spacing="-0.8">LabelLens</text>
+  <text x="210" y="138" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="19" font-weight="500" fill="#0F766E">Read the label. Find the right details.</text>
+  <text x="210" y="168" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#647875">CPU-Only Parcel Label OCR • Layout-Aware Block Ownership • Independent Engineering POC</text>
+</svg>

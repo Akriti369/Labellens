@@ -1,0 +1,76 @@
+<svg width="1120" height="540" viewBox="0 0 1120 540" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="540" rx="14" fill="#F7FAF9" stroke="#DCE8E5" stroke-width="1.5"/>
+  <text x="32" y="40" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#134E4A">LabelLens — Implemented Architecture (Local CPU Pipeline)</text>
+
+  <!-- Frontend -->
+  <rect x="32" y="72" width="230" height="110" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.8"/>
+  <text x="50" y="100" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">React + TS + Vite UI</text>
+  <text x="50" y="122" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Landing &amp; Scanner Workspace</text>
+  <text x="50" y="140" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Test Lab (Baseline vs Improved)</text>
+  <text x="50" y="158" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Anonymized Evaluation Tab</text>
+
+  <!-- FastAPI Backend -->
+  <rect x="330" y="72" width="250" height="110" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.8"/>
+  <text x="348" y="100" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">FastAPI Service (Python 3.11)</text>
+  <text x="348" y="122" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• /api/scan, /api/test-lab/run</text>
+  <text x="348" y="140" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• /api/evaluation (aggregate only)</text>
+  <text x="348" y="158" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Startup model singleton</text>
+
+  <!-- Quality Gate & OpenCV -->
+  <rect x="650" y="72" width="210" height="110" rx="10" fill="#FFFFFF" stroke="#DCE8E5" stroke-width="1.5"/>
+  <text x="668" y="100" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">Validation &amp; OpenCV</text>
+  <text x="668" y="122" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• JPEG/PNG/WebP ≤ 10 MB</text>
+  <text x="668" y="140" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Resize max 2,000 px</text>
+  <text x="668" y="158" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Brightness, glare, blur gate</text>
+
+  <!-- Private OCR Cache -->
+  <rect x="910" y="72" width="178" height="110" rx="10" fill="#CCFBF1" stroke="#0F766E" stroke-width="1.5"/>
+  <text x="926" y="100" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">Private OCR Cache</text>
+  <text x="926" y="122" font-family="system-ui, sans-serif" font-size="12" fill="#134E4A">• SHA-256 + config key</text>
+  <text x="926" y="140" font-family="system-ui, sans-serif" font-size="12" fill="#134E4A">• Gitignored local store</text>
+  <text x="926" y="158" font-family="system-ui, sans-serif" font-size="12" fill="#134E4A">• Fair parser replay</text>
+
+  <!-- OCR Inference Row -->
+  <rect x="330" y="226" width="530" height="94" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.8"/>
+  <text x="348" y="252" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">CPU Inference Engine (PaddleOCR 3.2.0 + ZXing-C++ 2.3.0)</text>
+  <text x="348" y="274" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#0F766E">PP-LCNet_x1_0_doc_ori (0/90/180/270°) → OpenCV Upright → PP-OCRv5_mobile_det + en_PP-OCRv5_mobile_rec</text>
+  <text x="348" y="296" font-family="system-ui, sans-serif" font-size="12" fill="#647875">Outputs structured OCRLine[] { text, score, box } + upright barcode boxes</text>
+
+  <!-- Python-to-Bun Bridge -->
+  <rect x="32" y="226" width="230" height="94" rx="10" fill="#FFFFFF" stroke="#DCE8E5" stroke-width="1.5"/>
+  <text x="50" y="254" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">Python → Bun JSON Bridge</text>
+  <text x="50" y="276" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• subprocess.run (shell=False)</text>
+  <text x="50" y="294" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• 10s timeout &amp; JSON validation</text>
+
+  <!-- Domain Parser Row -->
+  <rect x="32" y="370" width="548" height="130" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.8"/>
+  <text x="50" y="398" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">Block-Aware TypeScript Parser (Bun)</text>
+  <text x="50" y="420" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• parseLabel(lines, barcodes, corrections) + baseline-parser.ts (reproduced approx.)</text>
+  <text x="50" y="438" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Spatial segmentation: Receiver / Sender / Buyer / Courier / Tracking blocks</text>
+  <text x="50" y="456" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Multi-phone extraction, address cleaning, state/PIN validation, decision trace</text>
+  <text x="50" y="474" font-family="system-ui, sans-serif" font-size="12" fill="#0F766E">• Automated Regression Suite: bun test src/modules/label-scan/domain (17 pass)</text>
+
+  <!-- Batch Evaluation & Output -->
+  <rect x="650" y="370" width="438" height="130" rx="10" fill="#FFFFFF" stroke="#DCE8E5" stroke-width="1.5"/>
+  <text x="668" y="398" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#134E4A">Batch Evaluation &amp; Review Output</text>
+  <text x="668" y="420" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• scripts/evaluate_dataset.py (80 local images)</text>
+  <text x="668" y="438" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Separate OCR, field, completeness &amp; ownership scores</text>
+  <text x="668" y="456" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Explicit manual review flags &amp; fieldDiagnostics</text>
+  <text x="668" y="474" font-family="system-ui, sans-serif" font-size="12" fill="#647875">• Anonymized aggregate JSON → Evaluation Dashboard</text>
+
+  <!-- Arrows -->
+  <line x1="262" y1="127" x2="326" y2="127" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <text x="271" y="119" font-family="system-ui, sans-serif" font-size="11" fill="#0F766E">HTTP</text>
+
+  <line x1="580" y1="127" x2="646" y2="127" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="860" y1="127" x2="906" y2="127" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="755" y1="182" x2="755" y2="222" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="330" y1="273" x2="266" y2="273" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="147" y1="320" x2="147" y2="366" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="580" y1="435" x2="646" y2="435" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrow)"/>
+</svg>
