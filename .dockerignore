@@ -1,0 +1,12 @@
+.git/
+.venv/
+node_modules/
+tmp/
+data/private/
+apps/web/dist/
+*.log
+*.pyc
+__pycache__/
+.env
+.env.*
+!.env.example

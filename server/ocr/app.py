@@ -1,14 +1,18 @@
+import asyncio
 import base64
 import json
 import os
 import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional
 
 import cv2
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from cache import compute_cache_key, load_cached_ocr, save_cached_ocr
@@ -18,11 +22,36 @@ from quality import MAX_FILE_BYTES, validate_and_preprocess_image
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 EVAL_AGGREGATE_PATH = ROOT_DIR / "data" / "private" / "evaluation" / "summary_aggregate.json"
+WEB_DIST_DIR = ROOT_DIR / "apps" / "web" / "dist"
+
+OCR_TIMEOUT_SECONDS = 45.0
+RATE_LIMIT_WINDOW_SECONDS = 60.0
+SCAN_RATE_LIMIT = 20
+TEST_LAB_RATE_LIMIT = 60
+
+_rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+
+def _check_rate_limit(request: Request, bucket_name: str, limit: int) -> None:
+    forwarded = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")
+    client_ip = (forwarded.split(",")[0].strip() if forwarded else None) or (
+        request.client.host if request.client else "unknown"
+    )
+    key = f"{bucket_name}:{client_ip}"
+    now = time.monotonic()
+    q = _rate_buckets[key]
+    while q and now - q[0] > RATE_LIMIT_WINDOW_SECONDS:
+        q.popleft()
+    if len(q) >= limit:
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit exceeded. Please wait a minute before retrying.",
+        )
+    q.append(now)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Initialize PaddleOCR models once at startup unless explicitly skipped in unit tests
     if os.environ.get("LABELLENS_SKIP_MODEL_INIT") != "1":
         ocr_engine.initialize()
     yield
@@ -33,6 +62,9 @@ app = FastAPI(
     version="0.1.0",
     description="Local CPU-only PaddleOCR 3.2.0 + ZXing-C++ + layout-aware TypeScript parser",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
@@ -65,10 +97,12 @@ def health() -> Dict[str, Any]:
 
 @app.post("/api/scan")
 async def scan_label(
+    request: Request,
     file: UploadFile = File(...),
     skip_quality_gate: bool = Query(default=False),
     rotation_override: Optional[int] = Query(default=None),
 ) -> Dict[str, Any]:
+    _check_rate_limit(request, "scan", SCAN_RATE_LIMIT)
     total_start = time.perf_counter()
     data = await file.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
@@ -95,14 +129,27 @@ async def scan_label(
     if rotation_override in (90, 180, 270):
         input_bgr = rotate_image_upright(input_bgr, rotation_override)
 
-    cache_key = compute_cache_key(data, f"rot={rotation_override or 'auto'}") if rotation_override else compute_cache_key(data)
+    cache_key = (
+        compute_cache_key(data, f"rot={rotation_override or 'auto'}")
+        if rotation_override
+        else compute_cache_key(data)
+    )
     cached = load_cached_ocr(cache_key)
     cache_hit = cached is not None
 
     if cached is not None:
         ocr_output = cached
     else:
-        ocr_output = ocr_engine.run_ocr(input_bgr)
+        try:
+            ocr_output = await asyncio.wait_for(
+                asyncio.to_thread(ocr_engine.run_ocr, input_bgr),
+                timeout=OCR_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(
+                status_code=504,
+                detail={"error": "ocr_timeout", "message": f"OCR inference exceeded {OCR_TIMEOUT_SECONDS}s."},
+            ) from exc
         save_cached_ocr(cache_key, ocr_output)
 
     upright_bgr = rotate_image_upright(input_bgr, int(ocr_output.get("rotationAngle", 0)))
@@ -114,7 +161,8 @@ async def scan_label(
     )
 
     try:
-        parsed_both = run_ts_parser(
+        parsed_both = await asyncio.to_thread(
+            run_ts_parser,
             lines=ocr_output["lines"],
             barcodes=ocr_output.get("barcodes", []),
             mode="both",
@@ -145,7 +193,8 @@ async def scan_label(
 
 
 @app.post("/api/test-lab/run")
-def run_test_lab_case(req: TestLabCaseRequest) -> Dict[str, Any]:
+def run_test_lab_case(request: Request, req: TestLabCaseRequest) -> Dict[str, Any]:
+    _check_rate_limit(request, "test_lab", TEST_LAB_RATE_LIMIT)
     try:
         return run_ts_parser(lines=req.lines, barcodes=req.barcodes, mode="both")
     except ParserBridgeError as exc:
@@ -172,3 +221,16 @@ def get_evaluation_summary() -> Dict[str, Any]:
         return data
     except (OSError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=500, detail=f"Failed to read evaluation summary: {exc}") from exc
+
+
+# Serve built React frontend through FastAPI (no access to data/private, server/, or dotfiles)
+if (WEB_DIST_DIR / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(WEB_DIST_DIR / "assets")), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+def serve_index():
+    index_file = WEB_DIST_DIR / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=404, detail="Frontend build not found.")
+    return FileResponse(str(index_file))

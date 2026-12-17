@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import {
   AlertTriangle,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -20,6 +21,7 @@ import type { BlockRole, FieldBoxKey, ScanResponse } from "../types";
 
 export function ScannerWorkspace() {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -138,6 +140,7 @@ export function ScannerWorkspace() {
     setFormAwb("");
     setFormRef("");
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
   }
 
   function handleCopyJson() {
@@ -211,6 +214,20 @@ export function ScannerWorkspace() {
               }
             }}
           />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                setRotationOverride(0);
+                processFile(f);
+              }
+            }}
+          />
 
           {!displayImageSrc ? (
             <div
@@ -223,25 +240,36 @@ export function ScannerWorkspace() {
                   processFile(f);
                 }
               }}
-              onClick={() => fileInputRef.current?.click()}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === "Enter" && fileInputRef.current?.click()}
               style={{
                 border: "2px dashed var(--border)",
                 borderRadius: 10,
-                padding: "64px 24px",
+                padding: "56px 24px",
                 textAlign: "center",
-                cursor: "pointer",
                 background: "var(--surface-muted)",
               }}
             >
               <Upload size={28} color="var(--navy-primary)" style={{ marginBottom: 10 }} />
               <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
-                Drop parcel label image here or click to browse
+                Drop parcel label image or take a photo
               </div>
-              <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 18 }}>
                 Supports JPEG, PNG, WebP up to 10 MB • Auto-orients 0°/90°/180°/270°
+              </div>
+              <div style={{ display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  <Camera size={15} /> Take Photo
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={15} /> Upload File
+                </button>
               </div>
             </div>
           ) : (
