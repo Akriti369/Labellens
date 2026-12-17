@@ -1,3 +1,9 @@
+---
+title: LabelLens
+sdk: docker
+app_port: 7860
+---
+
 <p align="center">
   <img src="docs/assets/banner.svg" alt="LabelLens — Read the label. Find the right details." width="100%" />
 </p>
