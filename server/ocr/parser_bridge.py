@@ -30,6 +30,14 @@ def _resolve_bun_executable() -> str:
     raise ParserBridgeError("Bun runtime not found on PATH.", status_code=500)
 
 
+def check_bun_available() -> bool:
+    try:
+        _resolve_bun_executable()
+        return True
+    except ParserBridgeError:
+        return False
+
+
 def run_ts_parser(
     lines: List[Dict[str, Any]],
     barcodes: Optional[List[Dict[str, Any]]] = None,

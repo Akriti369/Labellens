@@ -40,8 +40,7 @@ export function EvaluationDashboard() {
         <div>
           <h1 style={{ fontSize: 24 }}>Dataset Evaluation Summary</h1>
           <p style={{ margin: "4px 0 0", fontSize: 14, color: "var(--text-secondary)" }}>
-            Anonymized aggregate metrics generated locally from the 80-image dataset via{" "}
-            <span className="mono">scripts/evaluate_dataset.py</span>.
+            {data?.sourceLabel || "Anonymized aggregate metrics generated locally from the 80-image dataset."}
           </p>
         </div>
         <button className="btn-secondary" onClick={loadSummary} disabled={loading}>
@@ -164,6 +163,53 @@ export function EvaluationDashboard() {
               </tbody>
             </table>
           </div>
+
+          {data.sender && (
+            <div className="surface-panel" style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+                <thead>
+                  <tr style={{ background: "var(--surface-muted)", borderBottom: "1px solid var(--border)", textAlign: "left" }}>
+                    <th style={{ padding: "12px 16px" }}>Party-Level Extraction Coverage</th>
+                    <th style={{ padding: "12px 16px" }}>Receiver</th>
+                    <th style={{ padding: "12px 16px" }}>Sender</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "12px 16px" }}>Name extracted</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.improved?.receiverNamesExtracted ?? "—"}</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.sender.senderNamesExtracted}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "12px 16px" }}>Primary phone extracted</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.improved?.receiverPhonesExtracted ?? 0}</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.sender.senderPhonesExtracted}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "12px 16px" }}>Address extracted</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.improved?.receiverAddressesExtracted ?? "—"}</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.sender.senderAddressesExtracted}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "12px 16px" }}>PIN code extracted</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.improved?.receiverPinsExtracted ?? "—"}</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.sender.senderPinsExtracted}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "12px 16px" }}>Manual review rate</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.improved?.manualReviewRatePct ?? 0}%</td>
+                    <td className="mono" style={{ padding: "12px 16px" }}>{data.sender.senderReviewRatePct}%</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: "12px 16px" }}>Cross-block phone overlap</td>
+                    <td className="mono" style={{ padding: "12px 16px" }} colSpan={2}>
+                      {data.sender.crossBlockAssignments} (strictly isolated)
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

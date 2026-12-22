@@ -18,6 +18,18 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { BlockRole, FieldBoxKey, ScanResponse } from "../types";
+import { PartyDetails, type PartyFormValues } from "./PartyDetails";
+
+const EMPTY_PARTY: PartyFormValues = {
+  name: "",
+  phone: "",
+  landline: "",
+  address: "",
+  city: "",
+  pinCode: "",
+  state: "",
+  country: "",
+};
 
 export function ScannerWorkspace() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -33,22 +45,13 @@ export function ScannerWorkspace() {
   const [zoom, setZoom] = useState(1);
   const [rotationOverride, setRotationOverride] = useState<number>(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [activeField, setActiveField] = useState<FieldBoxKey | null>(null);
+  const [activeField, setActiveField] = useState<{ party: "receiver" | "sender"; key: FieldBoxKey } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Editable receiver fields
-  const [formName, setFormName] = useState("");
-  const [formPhone, setFormPhone] = useState("");
-  const [formLandline, setFormLandline] = useState("");
-  const [formAddress, setFormAddress] = useState("");
-  const [formPin, setFormPin] = useState("");
-  const [formCity, setFormCity] = useState("");
-  const [formState, setFormState] = useState("");
-  const [formCountry, setFormCountry] = useState("");
+  const [receiverValues, setReceiverValues] = useState<PartyFormValues>(EMPTY_PARTY);
+  const [senderValues, setSenderValues] = useState<PartyFormValues>(EMPTY_PARTY);
   const [formAwb, setFormAwb] = useState("");
   const [formRef, setFormRef] = useState("");
-
-  // Collapsible Advanced Diagnostics
   const [showDiagnostics, setShowDiagnostics] = useState(false);
 
   async function processFile(file: File, rotOverride?: number) {
@@ -56,8 +59,7 @@ export function ScannerWorkspace() {
     setLoading(true);
     setSelectedFile(file);
     setFileName(file.name);
-    const objUrl = URL.createObjectURL(file);
-    setPreviewUrl(objUrl);
+    setPreviewUrl(URL.createObjectURL(file));
 
     try {
       const fd = new FormData();
@@ -82,14 +84,26 @@ export function ScannerWorkspace() {
       const data = body as ScanResponse;
       setScanData(data);
       setActiveField(null);
-      setFormName(data.parsed.receiverName ?? "");
-      setFormPhone(data.parsed.receiverPhone ?? "");
-      setFormLandline(data.parsed.landlinePhone ?? "");
-      setFormAddress(data.parsed.receiverAddress ?? "");
-      setFormPin(data.parsed.pinCode ?? "");
-      setFormCity(data.parsed.city ?? "");
-      setFormState(data.parsed.state ?? "");
-      setFormCountry(data.parsed.country ?? "");
+      setReceiverValues({
+        name: data.parsed.receiverName ?? "",
+        phone: data.parsed.receiverPhone ?? "",
+        landline: data.parsed.landlinePhone ?? "",
+        address: data.parsed.receiverAddress ?? "",
+        city: data.parsed.city ?? "",
+        pinCode: data.parsed.pinCode ?? "",
+        state: data.parsed.state ?? "",
+        country: data.parsed.country ?? "",
+      });
+      setSenderValues({
+        name: data.parsed.senderName ?? "",
+        phone: data.parsed.senderPhone ?? "",
+        landline: data.parsed.senderLandlinePhone ?? "",
+        address: data.parsed.senderAddress ?? "",
+        city: data.parsed.senderCity ?? "",
+        pinCode: data.parsed.senderPinCode ?? "",
+        state: data.parsed.senderState ?? "",
+        country: data.parsed.senderCountry ?? "",
+      });
       setFormAwb(data.parsed.awbNumber ?? "");
       setFormRef(data.parsed.referenceNumber ?? "");
     } catch (err) {
@@ -129,14 +143,8 @@ export function ScannerWorkspace() {
     setZoom(1);
     setRotationOverride(0);
     setActiveField(null);
-    setFormName("");
-    setFormPhone("");
-    setFormLandline("");
-    setFormAddress("");
-    setFormPin("");
-    setFormCity("");
-    setFormState("");
-    setFormCountry("");
+    setReceiverValues(EMPTY_PARTY);
+    setSenderValues(EMPTY_PARTY);
     setFormAwb("");
     setFormRef("");
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -157,77 +165,117 @@ export function ScannerWorkspace() {
   }
 
   const parsed = scanData?.parsed;
-  const alternatePhones = parsed?.receiverPhones?.slice(1) ?? [];
-  const essentialFieldsMissing =
+  const receiverAlternates = parsed?.receiverPhones?.slice(1) ?? [];
+  const senderAlternates = parsed?.senderPhones?.slice(1) ?? [];
+  const essentialReceiverMissing =
     !parsed ||
     !parsed.receiverName ||
     !parsed.receiverPhone ||
     !parsed.receiverAddress ||
     !parsed.pinCode;
   const displayImageSrc = scanData?.uprightImageDataUrl || previewUrl;
-  const highlightedBox = activeField && parsed?.fieldBoxes ? parsed.fieldBoxes[activeField] : null;
+  const highlightedBox =
+    activeField && parsed
+      ? activeField.party === "sender"
+        ? parsed.senderFieldBoxes?.[activeField.key]
+        : parsed.fieldBoxes?.[activeField.key]
+      : null;
 
   return (
-    <div className="container" style={{ padding: "28px 24px 56px" }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 20,
-          flexWrap: "wrap",
-          gap: 12,
+    <div className="scanner-container">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            setRotationOverride(0);
+            processFile(f);
+          }
         }}
-      >
+      />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            setRotationOverride(0);
+            processFile(f);
+          }
+        }}
+      />
+
+      {/* Compact Horizontal Toolbar */}
+      <div className="scanner-toolbar">
         <div>
-          <h1 style={{ fontSize: 26 }}>Document Intelligence Workspace</h1>
-          <p style={{ margin: "4px 0 0", fontSize: 14, color: "var(--text-secondary)" }}>
-            Click any extracted field on the right to highlight its source region on the upright parcel image.
+          <h1 style={{ fontSize: 24 }}>Document Intelligence Workspace</h1>
+          <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
+            Click any receiver or sender field to highlight its source bounding box on the parcel label.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div className="scanner-toolbar-actions">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={14} /> Upload New Image
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => cameraInputRef.current?.click()}
+          >
+            <Camera size={14} /> Take Photo
+          </button>
           {scanData && (
-            <button className="btn-secondary" onClick={handleCopyJson}>
+            <button type="button" className="btn-secondary" onClick={handleCopyJson}>
               {copied ? <Check size={14} /> : <Copy size={14} />}
               {copied ? "Copied JSON" : "Copy JSON"}
             </button>
           )}
-          <button className="btn-secondary" onClick={handleReset}>
+          <button type="button" className="btn-secondary" onClick={handleReset}>
             <RotateCcw size={14} /> Reset Scan
           </button>
         </div>
       </div>
 
-      <div className="workspace-grid">
-        {/* LEFT PANEL */}
-        <div ref={previewContainerRef} className="surface-panel" style={{ padding: 20 }}>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            style={{ display: "none" }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                setRotationOverride(0);
-                processFile(f);
-              }
+      {/* Three-Column Workspace: Preview | Receiver Details | Sender Details */}
+      <div className="scanner-grid">
+        {/* LEFT COLUMN: Parcel Preview */}
+        <section
+          ref={previewContainerRef}
+          className="surface-panel scanner-preview-col"
+          style={{
+            padding: 18,
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+            minWidth: 0,
+            borderTop: "3px solid var(--border)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              paddingBottom: 10,
+              borderBottom: "1px solid var(--border)",
+              gap: 8,
             }}
-          />
-          <input
-            ref={cameraInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            style={{ display: "none" }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                setRotationOverride(0);
-                processFile(f);
-              }
-            }}
-          />
+          >
+            <h2 style={{ fontSize: 18 }}>Parcel Preview</h2>
+            <span className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>
+              {scanData ? `rot: ${scanData.ocr.rotationAngle}°` : "ready"}
+            </span>
+          </div>
 
           {!displayImageSrc ? (
             <div
@@ -240,89 +288,39 @@ export function ScannerWorkspace() {
                   processFile(f);
                 }
               }}
+              onClick={() => fileInputRef.current?.click()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => e.key === "Enter" && fileInputRef.current?.click()}
               style={{
                 border: "2px dashed var(--border)",
                 borderRadius: 10,
-                padding: "56px 24px",
+                padding: "72px 20px",
                 textAlign: "center",
+                cursor: "pointer",
                 background: "var(--surface-muted)",
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
               }}
             >
-              <Upload size={28} color="var(--navy-primary)" style={{ marginBottom: 10 }} />
-              <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
-                Drop parcel label image or take a photo
+              <Upload size={26} color="var(--navy-primary)" style={{ marginBottom: 10 }} />
+              <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>
+                Drop parcel label here or click to upload
               </div>
-              <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 18 }}>
-                Supports JPEG, PNG, WebP up to 10 MB • Auto-orients 0°/90°/180°/270°
-              </div>
-              <div style={{ display: "flex", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => cameraInputRef.current?.click()}
-                >
-                  <Camera size={15} /> Take Photo
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload size={15} /> Upload File
-                </button>
+              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                JPEG, PNG, WebP up to 10 MB • Auto-orients 0°/90°/180°/270°
               </div>
             </div>
           ) : (
-            <div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 12,
-                  flexWrap: "wrap",
-                  gap: 8,
-                }}
-              >
-                <span className="mono" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                  {fileName} {scanData ? `(rot: ${scanData.ocr.rotationAngle}°)` : ""}
-                </span>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <button
-                    className="btn-secondary"
-                    onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(1))))}
-                    title="Zoom in"
-                  >
-                    <ZoomIn size={14} />
-                  </button>
-                  <button
-                    className="btn-secondary"
-                    onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(1))))}
-                    title="Zoom out"
-                  >
-                    <ZoomOut size={14} />
-                  </button>
-                  <button className="btn-secondary" onClick={() => setZoom(1)}>
-                    100%
-                  </button>
-                  <button className="btn-secondary" onClick={handleRotate} title="Rotate 90° and re-scan">
-                    <RotateCw size={14} /> Rotate
-                  </button>
-                  <button className="btn-secondary" onClick={handleToggleFullscreen} title="Toggle fullscreen">
-                    {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                  </button>
-                  <button className="btn-secondary" onClick={() => setShowBoxes((v) => !v)}>
-                    {showBoxes ? <Eye size={14} /> : <EyeOff size={14} />}
-                    {showBoxes ? "Boxes On" : "Boxes Off"}
-                  </button>
-                </div>
-              </div>
-
+            <>
               <div
                 style={{
                   position: "relative",
                   overflow: "auto",
-                  maxHeight: 560,
+                  maxHeight: 500,
                   border: "1px solid var(--border)",
                   borderRadius: 8,
                   background: "var(--surface-muted)",
@@ -331,7 +329,7 @@ export function ScannerWorkspace() {
                 <div style={{ position: "relative", width: `${zoom * 100}%`, display: "inline-block" }}>
                   <img
                     src={displayImageSrc}
-                    alt="Uploaded parcel label (upright)"
+                    alt="Uploaded parcel label"
                     style={{ width: "100%", display: "block" }}
                   />
                   {loading && <div className="scan-beam" />}
@@ -408,460 +406,314 @@ export function ScannerWorkspace() {
                 </div>
               </div>
 
+              {/* Preview Controls */}
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
-                  marginTop: 12,
                   flexWrap: "wrap",
-                  gap: 8,
-                  fontSize: 12,
+                  gap: 6,
                 }}
               >
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <span className="badge badge-ok">Receiver</span>
-                  <span className="badge badge-warn">Sender</span>
-                  <span className="badge badge-neutral">Barcode</span>
-                  {activeField && <span className="badge badge-ok">Source: {activeField}</span>}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(1))))}
+                    title="Zoom in"
+                  >
+                    <ZoomIn size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(1))))}
+                    title="Zoom out"
+                  >
+                    <ZoomOut size={14} />
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => setZoom(1)}>
+                    100%
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={handleRotate} title="Rotate 90°">
+                    <RotateCw size={14} /> Rotate
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={handleToggleFullscreen} title="Fullscreen">
+                    {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => setShowBoxes((v) => !v)}>
+                    {showBoxes ? <Eye size={14} /> : <EyeOff size={14} />}
+                    {showBoxes ? "Boxes" : "Hidden"}
+                  </button>
                 </div>
-                <span className="mono" style={{ color: "var(--text-secondary)" }}>
-                  {loading
-                    ? "Running PaddleOCR + ZXing..."
-                    : scanData
-                    ? `${scanData.processingTimeMs} ms ${scanData.cacheHit ? "(cached)" : ""}`
-                    : ""}
-                </span>
               </div>
-            </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11 }}>
+                <span className="badge badge-ok">Receiver</span>
+                <span className="badge badge-warn">Sender</span>
+                <span className="badge badge-neutral">Barcode</span>
+                {fileName && (
+                  <span className="mono" style={{ color: "var(--text-secondary)", marginLeft: "auto" }}>
+                    {fileName}
+                  </span>
+                )}
+              </div>
+            </>
           )}
 
           {errorMsg && (
             <div
               style={{
-                marginTop: 14,
-                padding: 12,
+                padding: 10,
                 borderRadius: 8,
                 background: "var(--error-bg)",
                 color: "var(--error)",
-                fontSize: 13,
+                fontSize: 12,
               }}
             >
               <strong>Quality / Scan Error:</strong> {errorMsg}
             </div>
           )}
+        </section>
+
+        {/* MIDDLE COLUMN: Receiver Details */}
+        <PartyDetails
+          party="receiver"
+          title="Receiver Details"
+          values={receiverValues}
+          onChange={(k, v) => setReceiverValues((prev) => ({ ...prev, [k]: v }))}
+          alternatePhones={receiverAlternates}
+          fieldConfidence={parsed?.fieldConfidence}
+          diagnostics={parsed?.fieldDiagnostics}
+          activeFieldKey={activeField?.party === "receiver" ? activeField.key : null}
+          onSelectField={(key) => setActiveField({ party: "receiver", key })}
+          ownershipConfidence={parsed?.receiverOwnershipConfidence}
+          completeness={parsed?.extractionCompleteness}
+          needsReview={essentialReceiverMissing || parsed?.needsReview}
+          reviewReasons={parsed?.reviewReasons}
+          hasData={Boolean(parsed)}
+        />
+
+        {/* RIGHT COLUMN: Sender Details */}
+        <PartyDetails
+          party="sender"
+          title="Sender Details"
+          values={senderValues}
+          onChange={(k, v) => setSenderValues((prev) => ({ ...prev, [k]: v }))}
+          alternatePhones={senderAlternates}
+          fieldConfidence={parsed?.senderFieldConfidence}
+          activeFieldKey={activeField?.party === "sender" ? activeField.key : null}
+          onSelectField={(key) => setActiveField({ party: "sender", key })}
+          ownershipConfidence={parsed?.senderOwnershipConfidence}
+          completeness={parsed?.senderExtractionCompleteness}
+          needsReview={parsed?.senderNeedsReview}
+          reviewReasons={parsed?.senderReviewReasons}
+          hasData={Boolean(parsed)}
+        />
+      </div>
+
+      {/* SHARED SHIPMENT INFORMATION */}
+      <section className="surface-panel" style={{ padding: 18, marginTop: 20 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 14,
+            flexWrap: "wrap",
+            gap: 8,
+          }}
+        >
+          <h2 style={{ fontSize: 18 }}>Shipment Information</h2>
+          {parsed && (
+            essentialReceiverMissing || parsed.needsReview ? (
+              <span className="badge badge-warn">
+                <AlertTriangle size={13} /> Manual Review Required
+              </span>
+            ) : (
+              <span className="badge badge-ok">
+                <ShieldCheck size={13} /> Complete &amp; Ownership Verified
+              </span>
+            )
+          )}
         </div>
 
-        {/* RIGHT PANEL */}
-        <div className="surface-panel" style={{ padding: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-            <h2 style={{ fontSize: 20 }}>Extracted Receiver Details</h2>
-            {parsed && (
-              essentialFieldsMissing ? (
-                <span className="badge badge-warn">
-                  <AlertTriangle size={13} /> Incomplete — Manual Review
-                </span>
-              ) : parsed.needsReview ? (
-                <span className="badge badge-warn">
-                  <AlertTriangle size={13} /> Manual Review Required
-                </span>
+        {parsed?.senderPhoneExcluded && (
+          <div
+            style={{
+              padding: "9px 12px",
+              borderRadius: 7,
+              background: "var(--accent-powder)",
+              color: "var(--navy-primary)",
+              fontSize: 12,
+              marginBottom: 14,
+            }}
+          >
+            Sender phone (<span className="mono">{parsed.senderPhoneDetected}</span>) was detected and{" "}
+            <strong>excluded</strong> from the receiver phone field.
+          </div>
+        )}
+
+        <div className="shipment-grid">
+          <label style={{ display: "grid", gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+              AWB / Tracking No
+            </span>
+            <input
+              type="text"
+              value={formAwb}
+              placeholder="Not detected"
+              onFocus={() => setActiveField({ party: "receiver", key: "awb" })}
+              onClick={() => setActiveField({ party: "receiver", key: "awb" })}
+              onChange={(e) => setFormAwb(e.target.value)}
+              className="mono"
+              style={{
+                padding: "8px 10px",
+                borderRadius: 7,
+                border: "1.5px solid var(--border)",
+                fontSize: 13,
+                color: "var(--text-primary)",
+                background: "var(--surface)",
+              }}
+            />
+          </label>
+
+          <label style={{ display: "grid", gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+              Reference No
+            </span>
+            <input
+              type="text"
+              value={formRef}
+              placeholder="Not detected"
+              onFocus={() => setActiveField({ party: "receiver", key: "reference" })}
+              onClick={() => setActiveField({ party: "receiver", key: "reference" })}
+              onChange={(e) => setFormRef(e.target.value)}
+              className="mono"
+              style={{
+                padding: "8px 10px",
+                borderRadius: 7,
+                border: "1.5px solid var(--border)",
+                fontSize: 13,
+                color: "var(--text-primary)",
+                background: "var(--surface)",
+              }}
+            />
+          </label>
+
+          <div style={{ display: "grid", gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+              OCR Confidence
+            </span>
+            <div className="mono" style={{ fontSize: 16, fontWeight: 600, paddingTop: 6 }}>
+              {parsed ? `${Math.round(parsed.ocrConfidence * 100)}%` : "—"}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+              Processing Time
+            </span>
+            <div className="mono" style={{ fontSize: 16, fontWeight: 600, paddingTop: 6 }}>
+              {scanData ? `${scanData.processingTimeMs} ms` : "—"}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>
+              Review Status
+            </span>
+            <div style={{ paddingTop: 4 }}>
+              {!parsed ? (
+                <span className="badge badge-neutral">Pending</span>
+              ) : essentialReceiverMissing || parsed.needsReview ? (
+                <span className="badge badge-warn">Manual review</span>
               ) : (
-                <span className="badge badge-ok">
-                  <ShieldCheck size={13} /> Complete &amp; Ownership Verified
-                </span>
-              )
-            )}
-          </div>
-
-          {parsed && !parsed.receiverPhone && (
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 8,
-                background: "var(--warning-bg)",
-                color: "var(--warning)",
-                fontSize: 13,
-                fontWeight: 500,
-                marginBottom: 12,
-              }}
-            >
-              Receiver phone not found — manual review required.
-            </div>
-          )}
-
-          {parsed?.senderPhoneExcluded && (
-            <div
-              style={{
-                padding: 12,
-                borderRadius: 8,
-                background: "var(--accent-powder)",
-                color: "var(--navy-primary)",
-                fontSize: 13,
-                marginBottom: 14,
-              }}
-            >
-              Sender phone (<span className="mono">{parsed.senderPhoneDetected}</span>) was detected and{" "}
-              <strong>excluded</strong> from the receiver phone field.
-            </div>
-          )}
-
-          <div style={{ display: "grid", gap: 12 }}>
-            <FieldInput
-              label="Receiver Name"
-              value={formName}
-              onChange={setFormName}
-              confidence={parsed?.fieldConfidence?.name}
-              active={activeField === "name"}
-              onSelect={() => setActiveField("name")}
-              status={formName ? "ok" : "warn"}
-            />
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <FieldInput
-                label="Receiver Phone (Primary)"
-                value={formPhone}
-                onChange={setFormPhone}
-                mono
-                placeholder="null — enter manually"
-                confidence={parsed?.fieldConfidence?.phone}
-                diagnostic={parsed?.fieldDiagnostics?.phone}
-                active={activeField === "phone"}
-                onSelect={() => setActiveField("phone")}
-                status={formPhone ? (parsed?.sure ? "ok" : "warn") : "warn"}
-              />
-              <FieldInput
-                label="Landline Phone"
-                value={formLandline}
-                onChange={setFormLandline}
-                mono
-                placeholder="None detected"
-                confidence={parsed?.fieldConfidence?.landline}
-                active={activeField === "landline"}
-                onSelect={() => setActiveField("landline")}
-                status={formLandline ? "ok" : "neutral"}
-              />
-            </div>
-
-            {alternatePhones.length > 0 && (
-              <div
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: 7,
-                  background: "var(--surface-muted)",
-                  border: "1px solid var(--border)",
-                  fontSize: 12,
-                }}
-              >
-                <span style={{ fontWeight: 600, color: "var(--text-secondary)" }}>
-                  Alternate Mobile Numbers:{" "}
-                </span>
-                <span className="mono">{alternatePhones.join(", ")}</span>
-              </div>
-            )}
-
-            <FieldTextarea
-              label="Receiver Address"
-              value={formAddress}
-              onChange={setFormAddress}
-              confidence={parsed?.fieldConfidence?.address}
-              active={activeField === "address"}
-              onSelect={() => setActiveField("address")}
-              status={formAddress ? "ok" : "warn"}
-            />
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <FieldInput
-                label="PIN Code"
-                value={formPin}
-                onChange={setFormPin}
-                mono
-                confidence={parsed?.fieldConfidence?.pinCode}
-                active={activeField === "pinCode"}
-                onSelect={() => setActiveField("pinCode")}
-                status={formPin ? "ok" : "warn"}
-              />
-              <FieldInput
-                label="City (unverified)"
-                value={formCity}
-                onChange={setFormCity}
-                confidence={parsed?.fieldConfidence?.city}
-                active={activeField === "city"}
-                onSelect={() => setActiveField("city")}
-                status={formCity ? "neutral" : "missing"}
-              />
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <FieldInput
-                label="State (unverified)"
-                value={formState}
-                onChange={setFormState}
-                confidence={parsed?.fieldConfidence?.state}
-                active={activeField === "state"}
-                onSelect={() => setActiveField("state")}
-                status={formState ? "neutral" : "missing"}
-              />
-              <FieldInput
-                label="Country"
-                value={formCountry}
-                onChange={setFormCountry}
-                confidence={parsed?.fieldConfidence?.country}
-                active={activeField === "country"}
-                onSelect={() => setActiveField("country")}
-                status={formCountry ? "neutral" : "missing"}
-              />
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <FieldInput
-                label="AWB / Tracking No"
-                value={formAwb}
-                onChange={setFormAwb}
-                mono
-                confidence={parsed?.fieldConfidence?.awb}
-                active={activeField === "awb"}
-                onSelect={() => setActiveField("awb")}
-                status={formAwb ? "ok" : "neutral"}
-              />
-              <FieldInput
-                label="Reference No"
-                value={formRef}
-                onChange={setFormRef}
-                mono
-                confidence={parsed?.fieldConfidence?.reference}
-                active={activeField === "reference"}
-                onSelect={() => setActiveField("reference")}
-                status={formRef ? "ok" : "neutral"}
-              />
-            </div>
-          </div>
-
-          {parsed && (
-            <div
-              style={{
-                display: "flex",
-                gap: 16,
-                marginTop: 16,
-                padding: "10px 12px",
-                background: "var(--surface-muted)",
-                border: "1px solid var(--border)",
-                borderRadius: 8,
-                fontSize: 12,
-                flexWrap: "wrap",
-              }}
-            >
-              <span>
-                OCR Confidence: <strong className="mono">{parsed.ocrConfidence.toFixed(2)}</strong>
-              </span>
-              <span>
-                Ownership: <strong className="mono">{parsed.receiverOwnershipConfidence.toFixed(2)}</strong>
-              </span>
-              <span>
-                Completeness: <strong className="mono">{Math.round((parsed.extractionCompleteness ?? 0) * 100)}%</strong>
-              </span>
-              <span>
-                OCR Time: <strong className="mono">{scanData.ocr.ocrTimeMs} ms</strong>
-              </span>
-            </div>
-          )}
-
-          {scanData && (
-            <div style={{ marginTop: 18, border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
-              <button
-                type="button"
-                onClick={() => setShowDiagnostics((v) => !v)}
-                style={{
-                  width: "100%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "11px 14px",
-                  background: "var(--surface-muted)",
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: "var(--text-primary)",
-                }}
-              >
-                <span>Advanced Diagnostics (Decision Trace, Raw OCR &amp; JSON)</span>
-                {showDiagnostics ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-              </button>
-              {showDiagnostics && (
-                <div style={{ padding: 14, borderTop: "1px solid var(--border)", display: "grid", gap: 12 }}>
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Parser Decision Trace</div>
-                    {scanData.parsed.decisionTrace.length === 0 ? (
-                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>No phone candidates found.</div>
-                    ) : (
-                      <div style={{ display: "grid", gap: 6 }}>
-                        {scanData.parsed.decisionTrace.map((t, idx) => (
-                          <div
-                            key={idx}
-                            className="mono"
-                            style={{
-                              fontSize: 11,
-                              padding: 8,
-                              borderRadius: 6,
-                              background: "var(--surface-muted)",
-                              border: "1px solid var(--border)",
-                            }}
-                          >
-                            <div>
-                              <strong>{t.normalized}</strong> [{t.blockRole}] → {t.decision.toUpperCase()} (ocr:{" "}
-                              {t.ocrScore})
-                            </div>
-                            <div style={{ color: "var(--text-secondary)" }}>{t.reason}</div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-                      Raw OCR Lines &amp; Upright Bounding Boxes ({scanData.ocr.width}×{scanData.ocr.height})
-                    </div>
-                    <pre
-                      className="mono"
-                      style={{
-                        fontSize: 11,
-                        margin: 0,
-                        maxHeight: 200,
-                        overflow: "auto",
-                        background: "var(--surface-muted)",
-                        padding: 10,
-                        borderRadius: 6,
-                      }}
-                    >
-                      {JSON.stringify(scanData.ocr.lines, null, 2)}
-                    </pre>
-                  </div>
-                </div>
+                <span className="badge badge-ok">Verified</span>
               )}
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* COLLAPSIBLE ADVANCED DIAGNOSTICS */}
+      {scanData && (
+        <div style={{ marginTop: 16, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden", background: "var(--surface)" }}>
+          <button
+            type="button"
+            onClick={() => setShowDiagnostics((v) => !v)}
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "12px 16px",
+              background: "var(--surface-muted)",
+              border: "none",
+              cursor: "pointer",
+              fontSize: 13,
+              fontWeight: 600,
+              color: "var(--text-primary)",
+            }}
+          >
+            <span>Advanced Diagnostics (Decision Trace, Raw OCR &amp; JSON)</span>
+            {showDiagnostics ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          </button>
+          {showDiagnostics && (
+            <div style={{ padding: 16, borderTop: "1px solid var(--border)", display: "grid", gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Parser Decision Trace</div>
+                {scanData.parsed.decisionTrace.length === 0 ? (
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>No phone candidates found.</div>
+                ) : (
+                  <div style={{ display: "grid", gap: 6 }}>
+                    {scanData.parsed.decisionTrace.map((t, idx) => (
+                      <div
+                        key={idx}
+                        className="mono"
+                        style={{
+                          fontSize: 11,
+                          padding: 8,
+                          borderRadius: 6,
+                          background: "var(--surface-muted)",
+                          border: "1px solid var(--border)",
+                        }}
+                      >
+                        <div>
+                          <strong>{t.normalized}</strong> [{t.blockRole}] → {t.decision.toUpperCase()} (ocr:{" "}
+                          {t.ocrScore})
+                        </div>
+                        <div style={{ color: "var(--text-secondary)" }}>{t.reason}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                  Raw OCR Lines &amp; Upright Bounding Boxes ({scanData.ocr.width}×{scanData.ocr.height})
+                </div>
+                <pre
+                  className="mono"
+                  style={{
+                    fontSize: 11,
+                    margin: 0,
+                    maxHeight: 220,
+                    overflow: "auto",
+                    background: "var(--surface-muted)",
+                    padding: 10,
+                    borderRadius: 6,
+                  }}
+                >
+                  {JSON.stringify(scanData.ocr.lines, null, 2)}
+                </pre>
+              </div>
+            </div>
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function FieldInput({
-  label,
-  value,
-  onChange,
-  mono,
-  placeholder,
-  confidence,
-  diagnostic,
-  active,
-  onSelect,
-  status,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  mono?: boolean;
-  placeholder?: string;
-  confidence?: number;
-  diagnostic?: string | null;
-  active?: boolean;
-  onSelect?: () => void;
-  status: "ok" | "warn" | "missing" | "neutral";
-}) {
-  const borderColor = active
-    ? "#2563EB"
-    : status === "warn"
-    ? "var(--warning)"
-    : status === "ok"
-    ? "var(--navy-primary)"
-    : "var(--border)";
-  return (
-    <label style={{ display: "grid", gap: 4 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>{label}</span>
-        {typeof confidence === "number" && confidence > 0 && (
-          <span className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-            conf: {confidence.toFixed(2)}
-          </span>
-        )}
-      </div>
-      <input
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        onFocus={onSelect}
-        onClick={onSelect}
-        onChange={(e) => onChange(e.target.value)}
-        className={mono ? "mono" : undefined}
-        style={{
-          padding: "8px 10px",
-          borderRadius: 7,
-          border: `1.5px solid ${borderColor}`,
-          fontSize: 13,
-          color: "var(--text-primary)",
-          background: "var(--surface)",
-        }}
-      />
-      {diagnostic && !value && (
-        <span style={{ fontSize: 11, color: "var(--warning)" }}>{diagnostic}</span>
       )}
-    </label>
-  );
-}
-
-function FieldTextarea({
-  label,
-  value,
-  onChange,
-  confidence,
-  active,
-  onSelect,
-  status,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  confidence?: number;
-  active?: boolean;
-  onSelect?: () => void;
-  status: "ok" | "warn" | "missing" | "neutral";
-}) {
-  const borderColor = active
-    ? "#2563EB"
-    : status === "warn"
-    ? "var(--warning)"
-    : status === "ok"
-    ? "var(--navy-primary)"
-    : "var(--border)";
-  return (
-    <label style={{ display: "grid", gap: 4 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)" }}>{label}</span>
-        {typeof confidence === "number" && confidence > 0 && (
-          <span className="mono" style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-            conf: {confidence.toFixed(2)}
-          </span>
-        )}
-      </div>
-      <textarea
-        rows={3}
-        value={value}
-        onFocus={onSelect}
-        onClick={onSelect}
-        onChange={(e) => onChange(e.target.value)}
-        style={{
-          padding: "8px 10px",
-          borderRadius: 7,
-          border: `1.5px solid ${borderColor}`,
-          fontSize: 13,
-          fontFamily: "var(--font-body)",
-          color: "var(--text-primary)",
-          background: "var(--surface)",
-          resize: "vertical",
-        }}
-      />
-    </label>
+    </div>
   );
 }

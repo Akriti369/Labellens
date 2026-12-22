@@ -1,0 +1,46 @@
+{
+  "generatedAt": "2026-12-22T12:08:24Z",
+  "source": "reference_snapshot",
+  "sourceLabel": "Previously Measured Reference Summary (80-image local dataset)",
+  "totalDiscovered": 80,
+  "successfulOcr": 80,
+  "failedOcr": 0,
+  "qualityGateWarnings": 0,
+  "improved": {
+    "receiverNamesExtracted": 78,
+    "receiverPhonesExtracted": 64,
+    "receiverAddressesExtracted": 77,
+    "receiverPinsExtracted": 69,
+    "missingPhoneOrReviewFlagged": 48,
+    "senderPhonesExcluded": 9,
+    "ambiguousCases": 18,
+    "manualReviewRatePct": 60.0
+  },
+  "sender": {
+    "senderNamesExtracted": 20,
+    "senderPhonesExtracted": 9,
+    "senderAddressesExtracted": 15,
+    "senderPinsExtracted": 7,
+    "senderReviewFlagged": 76,
+    "senderReviewRatePct": 95.0,
+    "crossBlockAssignments": 0
+  },
+  "baseline": {
+    "receiverPhonesExtracted": 73,
+    "markedSureCount": 71
+  },
+  "groundTruth": {
+    "verifiedSampleCount": 0,
+    "accuracyAvailable": false,
+    "improvedAccuracyPct": null,
+    "senderOnlyVerifiedCount": 0,
+    "senderOnlyExcludedCount": 0,
+    "improvedSenderLeakageRatePct": null,
+    "baselineSenderLeakageRatePct": null
+  },
+  "timing": {
+    "averageMs": 194.81,
+    "medianMs": 167.0,
+    "sampleCount": 80
+  }
+}

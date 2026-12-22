@@ -11,17 +11,19 @@ from typing import Any, Deque, Dict, List, Optional
 import cv2
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from cache import compute_cache_key, load_cached_ocr, save_cached_ocr
-from parser_bridge import ParserBridgeError, run_ts_parser
+from parser_bridge import ParserBridgeError, check_bun_available, run_ts_parser
 from pipeline import ocr_engine, rotate_image_upright
 from quality import MAX_FILE_BYTES, validate_and_preprocess_image
+from semantic_ai import validate_unresolved_with_local_ai
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 EVAL_AGGREGATE_PATH = ROOT_DIR / "data" / "private" / "evaluation" / "summary_aggregate.json"
+EVAL_REFERENCE_PATH = ROOT_DIR / "data" / "evaluation" / "baseline_summary.json"
 WEB_DIST_DIR = ROOT_DIR / "apps" / "web" / "dist"
 
 OCR_TIMEOUT_SECONDS = 45.0
@@ -82,10 +84,14 @@ class TestLabCaseRequest(BaseModel):
 
 
 @app.get("/api/health")
-def health() -> Dict[str, Any]:
-    return {
-        "status": "ok",
-        "ocrInitialized": ocr_engine.initialized,
+def health():
+    bun_ok = check_bun_available()
+    ocr_ok = bool(ocr_engine.initialized)
+    ready = ocr_ok and bun_ok
+    payload = {
+        "status": "ready" if ready else "degraded",
+        "ocrInitialized": ocr_ok,
+        "bunAvailable": bun_ok,
         "models": {
             "orientation": ocr_engine.ori_model,
             "detection": ocr_engine.det_model,
@@ -93,6 +99,7 @@ def health() -> Dict[str, Any]:
             "barcode": "ZXing-C++ 2.3.0",
         },
     }
+    return JSONResponse(status_code=200 if ready else 503, content=payload)
 
 
 @app.post("/api/scan")
@@ -173,6 +180,43 @@ async def scan_label(
             detail={"error": "parser_error", "message": str(exc), "detail": exc.detail},
         ) from exc
 
+    recovery_info: Dict[str, Any] = {"attempted": False, "used": False, "recoveryTimeMs": 0.0}
+    if ocr_engine.initialized:
+        rec = await asyncio.to_thread(
+            ocr_engine.run_selective_recovery,
+            upright_bgr,
+            ocr_output["lines"],
+            parsed_both["improved"],
+        )
+        recovery_info = {
+            "attempted": rec["attempted"],
+            "used": rec["used"],
+            "recoveryTimeMs": rec["recoveryTimeMs"],
+        }
+        if rec["used"]:
+            reparsed = await asyncio.to_thread(
+                run_ts_parser,
+                lines=rec["lines"],
+                barcodes=ocr_output.get("barcodes", []),
+                mode="both",
+            )
+            # Retain recovered output only if it actually improves essential receiver fields
+            orig_imp = parsed_both["improved"]
+            new_imp = reparsed["improved"]
+            orig_count = sum(1 for k in ("receiverName", "receiverAddress", "pinCode", "state") if orig_imp.get(k))
+            new_count = sum(1 for k in ("receiverName", "receiverAddress", "pinCode", "state") if new_imp.get(k))
+            if new_count > orig_count or (new_count == orig_count and new_imp.get("ocrConfidence", 0) > orig_imp.get("ocrConfidence", 0)):
+                ocr_output = {**ocr_output, "lines": rec["lines"]}
+                parsed_both = reparsed
+            else:
+                recovery_info["used"] = False
+
+    ai_validation = await asyncio.to_thread(
+        validate_unresolved_with_local_ai,
+        ocr_output["lines"],
+        parsed_both["improved"],
+    )
+
     total_ms = round((time.perf_counter() - total_start) * 1000.0, 2)
 
     return {
@@ -184,10 +228,13 @@ async def scan_label(
             "meanBrightness": round(quality.mean_brightness, 2),
             "glareRatio": round(quality.glare_ratio, 4),
             "laplacianVariance": round(quality.laplacian_variance, 2),
+            "warnings": quality.warnings,
         },
         "ocr": ocr_output,
         "parsed": parsed_both["improved"],
         "baseline": parsed_both["baseline"],
+        "recovery": recovery_info,
+        "aiValidation": ai_validation,
         "processingTimeMs": total_ms,
     }
 
@@ -208,16 +255,30 @@ def run_test_lab_case(request: Request, req: TestLabCaseRequest) -> Dict[str, An
 def get_evaluation_summary() -> Dict[str, Any]:
     """
     Exposes ONLY anonymized aggregate evaluation metrics.
-    Never exposes raw customer names, phones, addresses, or images.
+    Prefers a newly generated local run if present; falls back to the
+    committed sanitized reference summary on fresh clones.
     """
-    if not EVAL_AGGREGATE_PATH.exists():
+    target_path = None
+    default_source = "local_live_run"
+    default_label = "Live Local Evaluation Run (80-image dataset)"
+
+    if EVAL_AGGREGATE_PATH.exists():
+        target_path = EVAL_AGGREGATE_PATH
+    elif EVAL_REFERENCE_PATH.exists():
+        target_path = EVAL_REFERENCE_PATH
+        default_source = "reference_snapshot"
+        default_label = "Previously Measured Reference Summary (80-image local dataset)"
+
+    if target_path is None:
         return {
             "available": False,
             "message": "Batch evaluation has not been run yet. Run scripts/evaluate_dataset.py first.",
         }
     try:
-        data = json.loads(EVAL_AGGREGATE_PATH.read_text(encoding="utf-8"))
+        data = json.loads(target_path.read_text(encoding="utf-8"))
         data["available"] = True
+        data.setdefault("source", default_source)
+        data.setdefault("sourceLabel", default_label)
         return data
     except (OSError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=500, detail=f"Failed to read evaluation summary: {exc}") from exc

@@ -36,12 +36,12 @@ app_port: 7860
   <img src="docs/assets/landing-preview.png" alt="LabelLens Landing Page" width="100%" />
 </p>
 
-### Document Intelligence Workspace
+### Document Intelligence Workspace (Synthetic Sample)
 <p align="center">
-  <img src="docs/assets/scanner-preview.png" alt="LabelLens Scanner Workspace (customer PII redacted for public preview)" width="100%" />
+  <img src="docs/assets/scanner-preview.png" alt="LabelLens 3-Column Scanner Workspace (synthetic label)" width="100%" />
 </p>
 
-*Note: Customer name, phone numbers, address, AWB, and label image in the Scanner Workspace screenshot above have been redacted to protect customer privacy.*
+*All preview screenshots use synthetic placeholder labels; no customer PII is exposed.*
 
 ---
 
@@ -78,20 +78,23 @@ Mobile: 9876543210
 
 ```mermaid
 flowchart LR
-  UI["React + TS + Vite UI"] -->|HTTP /api/scan| API["FastAPI Service (Python 3.11)"]
+  UI["React + TS + Vite UI (3-Column Light Workspace)"] -->|HTTP /api/scan| API["FastAPI Service (Python 3.11)"]
   API --> QG["Quality Gate & OpenCV Resize"]
   QG --> CACHE["Private SHA-256 OCR Cache"]
   QG --> ORI["PP-LCNet_x1_0_doc_ori (0/90/180/270 deg)"]
   ORI --> ROT["OpenCV Upright Rotation"]
   ROT --> OCR["PP-OCRv5_mobile_det + en_PP-OCRv5_mobile_rec"]
   ROT --> ZX["ZXing-C++ 2.3.0 Barcodes"]
-  OCR --> BRIDGE["Python-to-Bun JSON Bridge (10s timeout, shell=False)"]
+  OCR --> REC["Selective Cropped-ROI Recovery (gated)"]
+  REC --> BRIDGE["Python-to-Bun JSON Bridge (10s timeout, shell=False)"]
   ZX --> BRIDGE
-  BRIDGE --> PARSER["Block-Aware TypeScript Parser (parseLabel)"]
+  BRIDGE --> PARSER["Block-Aware Parser + Semantic Validator + PIN Ref"]
   BRIDGE --> BASE["Reproduced Baseline (baseline-parser.ts)"]
+  PARSER --> AI["Optional Offline AI Hook (disabled by default)"]
   PARSER --> EVAL["scripts/evaluate_dataset.py (80 images)"]
-  PARSER --> TESTS["Bun Regression Suite (17 tests)"]
-  PARSER --> OUT["Structured JSON + Review Flags"]
+  PARSER --> GT["scripts/evaluate_unseen_gt.py (8 synthetic GT)"]
+  PARSER --> TESTS["Bun Regression Suite (35 tests / 196 assertions)"]
+  PARSER --> OUT["Dual-Party JSON + Review Flags"]
 ```
 
 ---
@@ -100,83 +103,109 @@ flowchart LR
 
 - **CPU-Only OCR Inference:** Runs `PaddleOCR 3.2.0` (`PaddlePaddle 3.0.0`) and `ZXing-C++ 2.3.0` on CPU, initialized once during FastAPI lifespan startup and reused across requests.
 - **Orientation & BBox Alignment:** Detects `0°`, `90°`, `180°`, and `270°` orientation via `PP-LCNet_x1_0_doc_ori`, rotates the image upright in OpenCV before barcode decoding, and returns the upright image so bounding boxes align accurately.
-- **Layout-Aware Block Segmentation:** Separates `receiver`, `sender`, `buyer`, `courier`, and `tracking` regions across vertical, reversed, and side-by-side column layouts, and infers unlabelled receiver blocks via spatial/PIN/address evidence rather than picking top branding headers.
-- **Sender, Buyer, Courier & AWB Exclusion:** Explicitly rejects numbers owned by `From`, `Sender`, `Shipper`, `Return To`, `Buyer (Bill to)`, courier stickers, or tracking/AWB fields.
-- **Multiple Receiver Phones & Landlines:** Extracts and deduplicates all valid receiver mobile numbers (`receiverPhones: string[]`, with `receiverPhone` as primary) alongside separate `landlinePhone` detection.
-- **Address, PIN, City & State Cleaning:** Strips extracted phone numbers, contact captions, and invoice metadata (`Mode/Terms of Payment`, `Dated`, `GSTIN`) from addresses; extracts 6-digit Indian PINs, full Indian state names (never `"M"` or `"India"`), and keeps cities/states marked unverified without an authorized postal master.
-- **Interactive OCR Workspace & Test Lab:** Supports zoom, 90° rotate, fullscreen, bounding-box toggles, click-to-highlight source regions, collapsible Advanced Diagnostics, and side-by-side baseline vs. improved Test Lab comparisons.
-- **Local OCR Cache & Batch Evaluation:** SHA-256 + config-keyed cache under `data/private/ocr_cache/` ensures deterministic parser replay across all 80 dataset images.
+- **Structural Semantic Classification:** Separates branding/document banners (`PACKING LABEL | SAMPLE`, `SYNTHETIC QA LABEL`), payment metadata (`COD: INR ...`, `PREPAID`), hub/routing codes (`HUB: BPL-02`), and disclaimers from person/organization names and addresses without corrupting legitimate words (`Model Road`, `Near Model School`, `Sample Distribution Office`).
+- **Dual-Party Block Segmentation & Ownership:** Extracts receiver and sender fields independently (`receiverName`/`receiverPhones`/`receiverAddress` and `senderName`/`senderPhones`/`senderAddress`) across vertical, reversed, and side-by-side layouts while excluding `buyer`, `courier`, and `tracking` numbers from both parties.
+- **Evidence-Based Geography & PIN Validation:** Reconstructs tilted/fragmented multi-word states (`Madhya Pradesh`, `Uttar Pradesh`, `West Bengal`, `New Delhi`), rejects non-city descriptors (`Pradesh`, `Distribution Office`), and validates against a local Indian PIN reference (`pin-reference.ts`).
+- **Selective OCR Recovery & Optional AI Hook:** Supports targeted cropped-ROI CLAHE/upscale recovery when essential receiver fields are missing or low-confidence (`< 0.72`). Includes an optional offline local-LLM audit hook (`semantic_ai.py`), **disabled by default** (`LABELLENS_ENABLE_AI_VALIDATOR=0`).
+- **Interactive 3-Column Workspace & Test Lab:** Displays Parcel Preview, Receiver Details, and Sender Details side-by-side in a consistent warm-ivory light theme with zoom, rotate, fullscreen, bounding-box toggles, click-to-highlight source regions, shared Shipment Information, Test Lab, and Evaluation Dashboard.
 
 ---
 
 ## Evaluation Results
 
-All metrics below are measured directly from the local test suites and `scripts/evaluate_dataset.py` (`v2-upright` cache).
+All metrics below are measured directly from the local test suites, `scripts/evaluate_unseen_gt.py`, and `scripts/evaluate_dataset.py`.
 
 ### Automated Regression Suites
 
 | Suite | Command | Result |
 |---|---|---|
-| **Domain Parser (Bun)** | `cd server && bun.cmd test src/modules/label-scan/domain` | **17 pass, 0 fail** (`71 expect()` calls, including all Page 8 acceptance tests) |
-| **OCR API & Quality (Pytest)** | `server\ocr\.venv\Scripts\python.exe -m pytest server\ocr\test_ocr_api.py -v` | **6 pass, 0 fail** |
+| **Domain Parser (Bun)** | `bun.cmd test server/src/modules/label-scan/domain` | **35 pass, 0 fail** (`196 expect()` calls, including Page 8, Cases A/B/C, and Samples 05/06/07/08) |
+| **OCR API & Quality (Pytest)** | `server\ocr\.venv\Scripts\python.exe -m pytest server\ocr\test_ocr_api.py` | **10 pass, 0 fail** |
 | **Frontend Build (Vite)** | `cd apps/web && npm.cmd run build` | `tsc -b && vite build` **succeeded (0 errors)** |
 
-### 80-Image Local Dataset Evaluation (`scripts/evaluate_dataset.py`)
+### Verified Synthetic Ground-Truth Evaluation (`scripts/evaluate_unseen_gt.py`)
 
-> **Ground-Truth Note:** `data/private/ground_truth/annotations.json` currently has **0 manually verified annotations** (`accuracyAvailable: false`). Therefore, **extraction counts** are reported below rather than claiming ground-truth accuracy.
+Evaluated against manually verified annotations in `data/synthetic/unseen_ground_truth.json` across all 8 unseen synthetic labels:
+
+| Metric (8 Unseen Synthetic Labels) | Result |
+|---|---|
+| **OCR Processing Success** | **8 / 8** |
+| **Fully Correct Documents (All 14 Fields)** | **8 / 8** |
+| **Receiver Fields (`name`, `phone`, `address`, `pinCode`, `city`, `state`)** | **8 / 8 each** |
+| **Sender Fields (`name`, `phone`, `address`, `pinCode`, `city`, `state`)** | **8 / 8 each** |
+| **Tracking (`awbNumber`, `referenceNumber`)** | **8 / 8 each** |
+| **Sender-to-Receiver Phone Leakage** | **0** |
+| **Missing-Field False Positives** | **0** |
+
+### 80-Image Private Dataset Evaluation (`scripts/evaluate_dataset.py`)
+
+> **Ground-Truth Note:** `data/private/ground_truth/annotations.json` currently has **0 manually verified annotations** (`accuracyAvailable: false`). Therefore, **extraction coverage counts** are reported below rather than verified accuracy.
 
 | Metric (80 Local Dataset Images) | Reproduced Baseline (Approx.) | LabelLens Improved Parser |
 |---|---|---|
 | **Images Attempted / Successful OCR** | 80 / 80 (`0` failed) | **80 / 80** (`0` failed) |
-| **Receiver Phones Extracted** | 73 *(71 marked `sure = true`)* | **59** |
+| **Receiver Phones Extracted** | 73 *(71 marked `sure = true`)* | **64** |
 | **Sender Phones Explicitly Excluded** | 0 | **9** |
-| **Flagged for Manual Review** | 9 | **49** (`61.3%` review rate) |
-| **Receiver Name / Address Extracted** | — | **75 / 73** |
-| **PIN Code / City / State / Country** | — | **60 / 45 / 42 / 25** |
+| **Receiver Flagged for Manual Review** | 9 | **48** (`60.0%` review rate) |
+| **Receiver Name / Address / PIN Extracted** | — | **78 / 77 / 69** |
+| **Sender Name / Phone / Address / PIN Extracted** | — | **20 / 9 / 15 / 7** (`0` cross-block assignments) |
+| **Sender Flagged for Manual Review** | — | **76** (`95.0%` review rate) |
 | **Verified Ground-Truth Accuracy** | `N/A` (`0` verified) | `N/A` (`0` verified) |
-| **Processing Time (CPU)** | Avg `4189.63 ms` / Median `4005.11 ms` | Avg `4189.63 ms` / Median `4005.11 ms` |
+| **Processing Time (CPU)** | Fresh OCR: Avg `4189.63 ms` / Median `4005.11 ms` | Cached replay: Avg `194.81 ms` / Median `167.00 ms` |
 
 ---
 
-## Installation and Usage (Windows)
+## Installation and Usage
 
 ### 1. Python 3.11 Virtual Environment & OCR Dependencies
+
+**Windows (PowerShell):**
 ```powershell
-C:\Users\DELL\AppData\Local\Python\pythoncore-3.11-64\python.exe -m venv server\ocr\.venv
+py -3.11 -m venv server\ocr\.venv
 server\ocr\.venv\Scripts\python.exe -m pip install -r server\ocr\requirements.txt
+server\ocr\.venv\Scripts\python.exe scripts\download_models.py
+```
+
+**Linux / macOS:**
+```bash
+python3.11 -m venv server/ocr/.venv
+server/ocr/.venv/bin/python -m pip install -r server/ocr/requirements.txt
+server/ocr/.venv/bin/python scripts/download_models.py
 ```
 
 ### 2. Bun & Frontend Dependencies
-```powershell
-npm.cmd install -g --allow-scripts=bun bun
-cd apps\web
-npm.cmd install
+```bash
+# Install Bun (https://bun.sh) and build the React frontend
+cd apps/web
+npm install
+npm run build
 ```
 
-### 3. Start FastAPI Backend (`:8000`)
+### 3. Start Backend & Frontend (Single Origin)
+
+**Windows (PowerShell):**
 ```powershell
 cd server\ocr
 .\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-### 4. Start Vite Frontend (`:5173`)
-```powershell
-cd apps\web
-npm.cmd run dev
+**Linux / macOS:**
+```bash
+cd server/ocr
+./.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
-Open `http://127.0.0.1:5173`.
+Open `http://127.0.0.1:8000` (FastAPI serves both the built React UI and `/api/*` endpoints).
 
-### 5. Run Automated Tests & Dataset Evaluation
-```powershell
+### 4. Run Automated Tests & Dataset Evaluation
+```bash
 # TypeScript parser regression suite
-cd server
-bun.cmd test src/modules/label-scan/domain
+cd server && bun test src/modules/label-scan/domain
 
 # Python quality-gate and FastAPI tests
-server\ocr\.venv\Scripts\python.exe -m pytest server\ocr\test_ocr_api.py -v
+server/ocr/.venv/bin/python -m pytest server/ocr/test_ocr_api.py -v   # (or .venv\Scripts\python.exe on Windows)
 
 # 80-image batch evaluation (requires local images in data/private/dataset/)
-server\ocr\.venv\Scripts\python.exe scripts\evaluate_dataset.py
+server/ocr/.venv/bin/python scripts/evaluate_dataset.py
 ```
 
 ---
@@ -199,23 +228,31 @@ labellens/
 ├── server/
 │   ├── src/modules/label-scan/domain/
 │   │   ├── types.ts                  # OCRLine, ParsedLabelResult, FieldConfidenceMap, diagnostics
-│   │   ├── parse-label.ts            # Layout-aware parser (parseLabel)
+│   │   ├── parse-label.ts            # Layout-aware dual-party parser (parseLabel)
+│   │   ├── semantic-validator.ts     # Contact caption & shipment metadata classification
+│   │   ├── pin-reference.ts          # Optional local Indian PIN-code reference validator
 │   │   ├── baseline-parser.ts        # Locally reproduced faulty baseline approximation
-│   │   ├── parse-label.spec.ts       # 17 Bun regression & Page 8 acceptance tests
+│   │   ├── parse-label.spec.ts       # 35 Bun regression & Page 8 acceptance tests
 │   │   └── cli-parse.ts              # Stdin/stdout JSON bridge
 │   └── ocr/
-│       ├── app.py                    # FastAPI routes (/api/scan, /api/test-lab/run, /api/evaluation)
-│       ├── pipeline.py               # Startup PaddleOCR 3.2.0 singleton + ZXing-C++ + rotation
+│       ├── app.py                    # FastAPI routes (/api/health, /api/scan, /api/test-lab/run, /api/evaluation)
+│       ├── pipeline.py               # PaddleOCR 3.2.0 singleton + ZXing-C++ + selective ROI recovery
 │       ├── quality.py                # Format, size, brightness, glare & blur validation
 │       ├── cache.py                  # Private SHA-256 + config-keyed OCR cache
 │       ├── parser_bridge.py          # Timeout-guarded Python-to-Bun subprocess bridge
-│       └── test_ocr_api.py           # 6 pytest tests
+│       ├── semantic_ai.py            # Optional offline AI validator (disabled by default)
+│       └── test_ocr_api.py           # 10 pytest tests
 ├── scripts/
-│   └── evaluate_dataset.py           # 80-image batch evaluator & anonymized summary generator
+│   ├── download_models.py            # Pre-download PaddleOCR models
+│   ├── evaluate_dataset.py           # 80-image batch evaluator & anonymized summary generator
+│   └── evaluate_unseen_gt.py         # 8-image verified synthetic ground-truth evaluator
 ├── data/
-│   ├── synthetic/fixtures.json       # Safe synthetic test fixtures
+│   ├── evaluation/baseline_summary.json  # Sanitized aggregate reference metrics
+│   ├── synthetic/
+│   │   ├── fixtures.json             # Safe synthetic test fixtures
+│   │   └── unseen_ground_truth.json  # Verified ground truth for 8 synthetic test labels
 │   └── private/                      # Gitignored dataset, ocr_cache, ground_truth, evaluation
-└── apps/web/                         # React + TypeScript + Vite UI
+└── apps/web/                         # React + TypeScript + Vite 3-column light-mode UI
 ```
 
 ---
@@ -235,9 +272,9 @@ For the full root-cause write-up, see [docs/ROOT_CAUSE_ANALYSIS.md](docs/ROOT_CA
 
 - **Privacy & Data Handling:** All processing runs locally on CPU. Customer images (`data/private/dataset/`), OCR caches (`data/private/ocr_cache/`), ground-truth annotations (`data/private/ground_truth/`), and per-image evaluation files (`data/private/evaluation/`) are excluded from Git via `.gitignore`. The `/api/evaluation` endpoint serves only anonymized aggregate counts.
 - **Known Limitations:**
-  - `3 / 80` dataset outputs still showed invoice tokens leaking into `receiverName` when invoice headers sat inside an inferred block.
-  - `cityStateVerified` remains `false` because no authorized India Post PIN-master database is bundled in this local POC.
-  - Ground-truth accuracy requires manual annotation in `data/private/ground_truth/annotations.json`.
+  - The built-in `pin-reference.ts` covers a small set of major Indian PIN codes; unknown PINs remain marked `cityStateVerified: false` until backed by a full India Post postal directory.
+  - Private 80-image dataset ground-truth annotations remain `0` (`accuracyAvailable: false`), so private dataset figures reflect extraction coverage and `0` observed cross-block assignments rather than verified accuracy.
+  - The optional offline AI validator (`semantic_ai.py`) is disabled by default (`LABELLENS_ENABLE_AI_VALIDATOR=0`); all reported results use deterministic layout/semantic parsing on CPU.
 - **Future Improvements:**
-  - Integrate an authorized India Post PIN-master lookup for city/state verification and 1-digit PIN correction.
-  - Complete manual ground-truth verification across all 80 dataset images to compute exact precision/recall and sender-leakage rates.
+  - Integrate an authorized full India Post PIN-master lookup for city/state verification.
+  - Complete manual ground-truth verification across all 80 private dataset images to compute exact precision/recall and sender-leakage rates.

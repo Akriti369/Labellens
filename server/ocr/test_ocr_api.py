@@ -54,8 +54,9 @@ def test_accepts_sharp_well_lit_jpeg():
 def test_api_health_and_test_lab_bridge():
     with TestClient(app) as client:
         h = client.get("/api/health")
-        assert h.status_code == 200
-        assert h.json()["status"] == "ok"
+        assert h.status_code == 503
+        assert h.json()["status"] == "degraded"
+        assert h.json()["bunAvailable"] is True
 
         tl = client.post(
             "/api/test-lab/run",
@@ -87,3 +88,48 @@ def test_rotate_image_upright_dimensions_for_all_angles():
     assert rotate_image_upright(img, 90).shape[:2] == (100, 200)
     assert rotate_image_upright(img, 180).shape[:2] == (200, 100)
     assert rotate_image_upright(img, 270).shape[:2] == (100, 200)
+
+
+def test_accepts_sharp_white_background_label():
+    # Reproduces sharp white-paper label (high mean brightness > 235 and glare_ratio > 0.55,
+    # but crisp dark foreground text and high Laplacian variance).
+    img = np.full((380, 560, 3), 255, dtype=np.uint8)
+    for i, txt in enumerate([
+        "To: Example Store",
+        "12 Sample Road",
+        "Mumbai 400001",
+        "From: Demo Sender",
+        "Mobile: 9876543210",
+    ]):
+        cv2.putText(img, txt, (24, 55 + 60 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (15, 15, 15), 2)
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+    assert ok
+    res = validate_and_preprocess_image(buf.tobytes())
+    assert res.accepted, f"Sharp white-paper label should be accepted, got: {res.reason}"
+
+
+def test_rejects_washed_out_glare_and_blank_overexposed():
+    # Washed-out glare / blank white frame with no readable dark text contrast
+    glare = np.full((300, 500, 3), 254, dtype=np.uint8)
+    cv2.putText(glare, "faint", (40, 120), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (242, 242, 242), 2)
+    ok, buf = cv2.imencode(".jpg", glare)
+    assert ok
+    res = validate_and_preprocess_image(buf.tobytes())
+    assert not res.accepted
+
+
+def test_health_reports_degraded_when_ocr_not_initialized():
+    with TestClient(app) as client:
+        resp = client.get("/api/health")
+        # LABELLENS_SKIP_MODEL_INIT=1 is set in tests, so ocrInitialized=False -> 503 degraded
+        assert resp.status_code == 503
+        assert resp.json()["ocrInitialized"] is False
+
+
+def test_evaluation_endpoint_returns_sanitized_reference_on_fresh_clone():
+    with TestClient(app) as client:
+        resp = client.get("/api/evaluation")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["available"] is True
+        assert "totalDiscovered" in body

@@ -283,4 +283,367 @@ describe("Layout-Aware Edge Cases (Columns, Buyer Block, Formats, Confidence)", 
     expect(res.receiverPhone).toBe("9830011223");
     expect(res.needsReview).toBe(true);
   });
+
+  test("Case A: preserves low-confidence (0.49) sender heading boundary so sender phone does not leak", () => {
+    const lines: OCRLine[] = [
+      { text: "To: Example Store", score: 0.99, box: [10, 10, 330, 40] },
+      { text: "12 Sample Road, Mumbai 400001", score: 0.99, box: [10, 55, 330, 85] },
+      { text: "From:", score: 0.49, box: [10, 110, 120, 140] },
+      { text: "Demo Sender", score: 0.98, box: [10, 155, 240, 185] },
+      { text: "Mobile: 9876543210", score: 0.99, box: [10, 200, 330, 230] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverPhone).toBeNull();
+    expect(res.senderPhoneExcluded).toBe(true);
+    expect(res.senderPhoneDetected).toBe("9876543210");
+    expect(res.needsReview).toBe(true);
+  });
+
+  test("Case B: excludes contextual sender heading variants (Dispatch Address, Shipped From, Return Address, Pickup Address, Origin Address)", () => {
+    for (const heading of [
+      "Dispatch Address:",
+      "Shipped From:",
+      "Return Address:",
+      "Pickup Address:",
+      "Origin Address:",
+    ]) {
+      const lines = makeLines([
+        "To: Example Store",
+        "12 Sample Road, Mumbai 400001",
+        heading,
+        "Demo Warehouse",
+        "Mob: 9876543210",
+      ]);
+      const res = parseLabel(lines, [], []);
+      expect(res.receiverPhone).toBeNull();
+      expect(res.senderPhoneExcluded).toBe(true);
+      expect(res.needsReview).toBe(true);
+    }
+  });
+
+  test("Case C: prevents mergeSameRowPieces from merging adjacent receiver and sender headings", () => {
+    const lines: OCRLine[] = [
+      { text: "To: Example Store", score: 0.98, box: [10, 20, 220, 45] },
+      { text: "From: Demo Sender", score: 0.98, box: [240, 20, 460, 45] },
+      { text: "Mumbai 400001", score: 0.98, box: [10, 55, 220, 80] },
+      { text: "Mobile: 9876543210", score: 0.99, box: [240, 55, 460, 80] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverPhone).toBeNull();
+    expect(res.senderPhoneExcluded).toBe(true);
+    expect(res.needsReview).toBe(true);
+  });
+
+  test("Sample 08: reconstructs fragmented/tilted receiver address, PIN, city, and multiword state", () => {
+    const lines: OCRLine[] = [
+      { text: "To: QA Recipient Eight", score: 0.98, box: [20, 20, 260, 46] },
+      // Slightly tilted / horizontally split address fragments
+      { text: "House", score: 0.97, box: [22, 54, 90, 80] },
+      { text: "3, Demo Garden, Indore", score: 0.97, box: [112, 58, 340, 84] },
+      { text: "Indore, Madhya Pradesh 452001", score: 0.98, box: [26, 92, 350, 118] },
+      { text: "AWB: LLTEST000008", score: 0.99, box: [24, 140, 250, 166] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("QA Recipient Eight");
+    expect(res.receiverPhone).toBeNull();
+    expect(res.receiverAddress).toContain("House 3, Demo Garden, Indore");
+    expect(res.pinCode).toBe("452001");
+    expect(res.city).toBe("Indore");
+    expect(res.state).toBe("Madhya Pradesh");
+    expect(res.awbNumber).toBe("LLTEST000008");
+  });
+
+  test("Sample 06: extracts city for 'New Delhi 110001' and reference for 'REF: LLTEST000006'", () => {
+    const lines = makeLines([
+      "To: QA Recipient Six",
+      "14 Connaught Place",
+      "New Delhi 110001",
+      "REF: LLTEST000006",
+    ]);
+    const res = parseLabel(lines, [], []);
+    expect(res.pinCode).toBe("110001");
+    expect(res.city).toBe("New Delhi");
+    expect(res.state).toBe("New Delhi");
+    expect(res.referenceNumber).toBe("LLTEST000006");
+  });
+
+  test("calibrates address confidence down when extracted address is a truncated single-word fragment", () => {
+    const lines = makeLines([
+      "To: Example Store",
+      "House",
+      "Mumbai 400001",
+    ]);
+    const res = parseLabel(lines, [], []);
+    expect(res.fieldConfidence.address).toBeLessThanOrEqual(0.55);
+    expect(res.needsReview).toBe(true);
+  });
+});
+
+describe("Independent Sender Information Extraction", () => {
+  test("extracts complete sender and receiver details independently without cross-contamination", () => {
+    const lines = makeLines([
+      "To: Neha Sample",
+      "Flat 12, Palm Residency, Model Road, Pune",
+      "Maharashtra 411045",
+      "Mobile: 9000000137",
+      "From: Demo Dispatch Warehouse",
+      "Plot 8, Sample Industrial Park, Mumbai",
+      "Maharashtra 400001",
+      "Mobile: 9000000138",
+    ]);
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Neha Sample");
+    expect(res.receiverPhone).toBe("9000000137");
+    expect(res.pinCode).toBe("411045");
+    expect(res.city).toBe("Pune");
+    expect(res.state).toBe("Maharashtra");
+
+    expect(res.senderName).toBe("Demo Dispatch Warehouse");
+    expect(res.senderPhone).toBe("9000000138");
+    expect(res.senderPhones).toEqual(["9000000138"]);
+    expect(res.senderAddress).toContain("Plot 8, Sample Industrial Park");
+    expect(res.senderPinCode).toBe("400001");
+    expect(res.senderCity).toBe("Mumbai");
+    expect(res.senderState).toBe("Maharashtra");
+    expect(res.senderExtractionCompleteness).toBe(1);
+    expect(res.senderNeedsReview).toBe(false);
+  });
+
+  test("sender-only phone populates senderPhone while keeping receiverPhone null", () => {
+    const lines = makeLines([
+      "To: Example Store",
+      "12 Sample Road, Mumbai 400001",
+      "From: Demo Sender",
+      "Mobile: 9876543210",
+    ]);
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverPhone).toBeNull();
+    expect(res.senderPhoneExcluded).toBe(true);
+    expect(res.senderPhone).toBe("9876543210");
+    expect(res.senderName).toBe("Demo Sender");
+  });
+
+  test("receiver-only phone & missing sender block returns null sender fields", () => {
+    const lines = makeLines([
+      "To: Example Store",
+      "12 Sample Road, Mumbai 400001",
+      "Mobile: 9123456789",
+    ]);
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverPhone).toBe("9123456789");
+    expect(res.senderName).toBeNull();
+    expect(res.senderPhone).toBeNull();
+    expect(res.senderPhones).toEqual([]);
+    expect(res.senderNeedsReview).toBe(true);
+  });
+
+  test("extracts multiple sender and receiver phones independently in reversed block order", () => {
+    const lines = makeLines([
+      "Dispatch Address: Central Hub",
+      "Sector 5, Noida 201301",
+      "Uttar Pradesh",
+      "Mob: 9811111111 / +91 98222-22222",
+      "To: Horizon Retail",
+      "MG Road, Bengaluru 560001",
+      "Karnataka",
+      "Mob: 9833333333, 9844444444",
+    ]);
+    const res = parseLabel(lines, [], []);
+    expect(res.senderPhones).toEqual(["9811111111", "9822222222"]);
+    expect(res.senderPinCode).toBe("201301");
+    expect(res.senderState).toBe("Uttar Pradesh");
+    expect(res.receiverPhones).toEqual(["9833333333", "9844444444"]);
+    expect(res.pinCode).toBe("560001");
+    expect(res.state).toBe("Karnataka");
+  });
+
+  test("side-by-side columns extract separate sender & receiver while excluding Buyer and Courier", () => {
+    const lines: OCRLine[] = [
+      { text: "Consignee (Ship to)", score: 0.98, box: [10, 20, 240, 45] },
+      { text: "Beta Logistics", score: 0.98, box: [10, 50, 240, 75] },
+      { text: "Indore 452001", score: 0.98, box: [10, 80, 240, 105] },
+      { text: "Sender: Alpha Hub", score: 0.98, box: [320, 20, 560, 45] },
+      { text: "Jaipur 302001", score: 0.98, box: [320, 50, 560, 75] },
+      { text: "Mob: 9829012345", score: 0.98, box: [320, 80, 560, 105] },
+      { text: "Buyer (Bill to)", score: 0.98, box: [10, 160, 240, 185] },
+      { text: "Third Party Billing", score: 0.98, box: [10, 190, 240, 215] },
+      { text: "Mob: 9899999999", score: 0.98, box: [10, 220, 240, 245] },
+      { text: "Shree Tirupati Courier M: 9777777777", score: 0.98, box: [320, 160, 560, 185] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Beta Logistics");
+    expect(res.receiverPhone).toBeNull();
+    expect(res.pinCode).toBe("452001");
+    expect(res.senderName).toBe("Alpha Hub");
+    expect(res.senderPhone).toBe("9829012345");
+    expect(res.senderPinCode).toBe("302001");
+    expect(res.receiverPhones).not.toContain("9899999999");
+    expect(res.senderPhones).not.toContain("9899999999");
+    expect(res.senderPhones).not.toContain("9777777777");
+  });
+});
+
+describe("Semantic Validation & Geographic Refinement", () => {
+  test("preserves Model Road, Near Model School, and Pharmacy without stripping Mo/Ph prefixes", () => {
+    const lines: OCRLine[] = [
+      { text: "SHIP TO:", score: 0.99, box: [120, 640, 340, 690] },
+      { text: "Asha Demo", score: 0.99, box: [120, 700, 420, 750] },
+      { text: "Flat 12, Model Road, Near Model School", score: 0.99, box: [120, 760, 640, 805] },
+      { text: "Pharmacy Lane, Pune", score: 0.99, box: [120, 810, 520, 855] },
+      { text: "Maharashtra 411045", score: 0.99, box: [120, 860, 540, 905] },
+      { text: "Mobile: 9000000137", score: 0.99, box: [120, 910, 560, 955] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Asha Demo");
+    expect(res.receiverAddress).toContain("Model Road");
+    expect(res.receiverAddress).toContain("Near Model School");
+    expect(res.receiverAddress).toContain("Pharmacy Lane");
+    expect(res.city).toBe("Pune");
+    expect(res.state).toBe("Maharashtra");
+    expect(res.pinCode).toBe("411045");
+    expect(res.cityStateVerified).toBe(true);
+  });
+
+  test("excludes COD: INR 749, HUB: BPL-02, and SAMPLE / NOT FOR SHIPMENT from names and addresses", () => {
+    const lines: OCRLine[] = [
+      { text: "AWB: 843200000248", score: 0.99, box: [295, 551, 799, 605] },
+      { text: "COD: INR 749", score: 0.99, box: [148, 643, 521, 706] },
+      { text: "HUB: BPL-02", score: 0.99, box: [626, 653, 928, 712] },
+      { text: "SHIP TO", score: 0.99, box: [135, 752, 305, 797] },
+      { text: "Test Buyer Riya", score: 0.94, box: [142, 802, 465, 862] },
+      { text: "House 21, Demo Colony", score: 0.98, box: [134, 856, 585, 913] },
+      { text: "Near Model School", score: 0.98, box: [136, 907, 488, 955] },
+      { text: "Bhopal, Madhya Pradesh 462016", score: 1.0, box: [134, 953, 733, 1014] },
+      { text: "RETURN TO:", score: 0.99, box: [138, 1060, 411, 1105] },
+      { text: "Demo Dispatch Hub", score: 0.98, box: [139, 1110, 620, 1155] },
+      { text: "Plot 8, Industrial Park", score: 0.99, box: [140, 1160, 660, 1205] },
+      { text: "Mumbai, Maharashtra 400072", score: 0.99, box: [141, 1210, 690, 1255] },
+      { text: "Contact: 9000000138", score: 0.99, box: [143, 1260, 576, 1305] },
+      { text: "SAMPLE / NOT FOR SHIPMENT", score: 0.99, box: [264, 1315, 846, 1360] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Test Buyer Riya");
+    expect(res.receiverName).not.toContain("COD");
+    expect(res.receiverAddress).not.toContain("HUB");
+    expect(res.receiverAddress).toContain("Near Model School");
+    expect(res.receiverPhone).toBeNull();
+    expect(res.senderName).toBe("Demo Dispatch Hub");
+    expect(res.senderAddress).not.toContain("SAMPLE");
+    expect(res.senderAddress).not.toContain("NOT FOR SHIPMENT");
+    expect(res.senderPhone).toBe("9000000138");
+  });
+
+  test("reconstructs tilted/fragmented Indore, Madhya Pradesh 452010 row without extracting Pradesh as city", () => {
+    const lines: OCRLine[] = [
+      { text: "DISPATCH ADDRESS", score: 0.99, box: [124, 1070, 535, 1118] },
+      { text: "Sample Retail Hub", score: 0.99, box: [122, 1120, 486, 1185] },
+      { text: "Plot 5, Example Market", score: 1.0, box: [120, 1176, 541, 1236] },
+      { text: "Indore,", score: 1.0, box: [120, 1237, 256, 1282] },
+      { text: "Madhya", score: 1.0, box: [255, 1232, 408, 1279] },
+      { text: "Pradesh 452010", score: 1.0, box: [403, 1222, 691, 1275] },
+      { text: "Mobile: 9000000248", score: 0.99, box: [115, 1280, 498, 1335] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.senderCity).toBe("Indore");
+    expect(res.senderState).toBe("Madhya Pradesh");
+    expect(res.senderPinCode).toBe("452010");
+    expect(res.senderNeedsReview).toBe(false);
+  });
+
+  test("flags PIN-city/state conflict and lowers confidence instead of marking Verified", () => {
+    const lines: OCRLine[] = [
+      { text: "To: Conflict Receiver", score: 0.98, box: [20, 20, 320, 45] },
+      { text: "10 Sample Street", score: 0.98, box: [20, 50, 320, 75] },
+      { text: "Jaipur, Maharashtra 411045", score: 0.98, box: [20, 80, 320, 105] },
+      { text: "Mob: 9811112222", score: 0.98, box: [20, 110, 320, 135] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.cityStateVerified).toBe(false);
+    expect(res.needsReview).toBe(true);
+    expect(res.fieldConfidence.city).toBeLessThanOrEqual(0.55);
+    expect(res.reviewReasons.some((r) => r.includes("does not match PIN 411045"))).toBe(true);
+  });
+
+  test("Sample 05 actual OCR: excludes branding header and packing label banner from unlabelled receiver", () => {
+    const lines: OCRLine[] = [
+      { text: "DEMO PAPER CO.", score: 0.996, box: [45, 35, 448, 78] },
+      { text: "PACKING LABEL | SAMPLE", score: 0.995, box: [45, 94, 289, 117] },
+      { text: "QA Recipient Five", score: 0.998, box: [71, 226, 370, 267] },
+      { text: "Flat 4, Demo Residency", score: 0.99, box: [67, 286, 474, 330] },
+      { text: "Near Sample Park", score: 0.995, box: [69, 349, 377, 390] },
+      { text: "Kolkata 700019", score: 1.0, box: [70, 412, 337, 450] },
+      { text: "West Bengal", score: 0.995, box: [70, 474, 285, 516] },
+      { text: "Mobile: +91 90000 00055", score: 0.989, box: [70, 535, 514, 571] },
+      { text: "REF: QA-000005", score: 0.994, box: [69, 722, 282, 752] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("QA Recipient Five");
+    expect(res.receiverPhone).toBe("9000000055");
+    expect(res.receiverAddress).toBe("Flat 4, Demo Residency, Near Sample Park, Kolkata, West Bengal");
+    expect(res.pinCode).toBe("700019");
+    expect(res.city).toBe("Kolkata");
+    expect(res.state).toBe("West Bengal");
+    expect(res.awbNumber).toBeNull();
+    expect(res.referenceNumber).toBe("QA-000005");
+    expect(res.senderName).toBeNull();
+    expect(res.needsReview).toBe(true);
+  });
+
+  test("Sample 07 actual OCR: extracts AWB on next line after AWB / TRACKING:", () => {
+    const lines: OCRLine[] = [
+      { text: "WAYBILL", score: 1.0, box: [32, 29, 218, 63] },
+      { text: "SYNTHETIC QA LABEL | NOT FOR SHIPPING", score: 0.988, box: [32, 77, 416, 100] },
+      { text: "RECEIVER:", score: 1.0, box: [43, 152, 230, 186] },
+      { text: "Test Recipient Seven", score: 0.975, box: [42, 210, 356, 246] },
+      { text: "Plot 12, Example Layout", score: 0.995, box: [40, 257, 413, 298] },
+      { text: "Patna, Bihar 800001", score: 0.999, box: [45, 311, 350, 340] },
+      { text: "AWB / TRACKING:", score: 0.998, box: [45, 462, 321, 493] },
+      { text: "9000000077", score: 1.0, box: [45, 523, 316, 564] },
+      { text: "NO CONTACT NUMBER PRINTED", score: 0.984, box: [45, 680, 396, 707] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverPhone).toBeNull();
+    expect(res.awbNumber).toBe("9000000077");
+    expect(res.referenceNumber).toBeNull();
+    expect(res.needsReview).toBe(true);
+  });
+
+  test("Sample 08 actual OCR: preserves House 3, full sender name Sample Distribution Office, and rejects Distribution Office as city", () => {
+    const lines: OCRLine[] = [
+      { text: "PARCEL", score: 1.0, box: [75, 29, 249, 75] },
+      { text: "SHIPPING", score: 1.0, box: [243, 38, 460, 86] },
+      { text: "SYNTHETIC QA LABEL | NOT FOR SHIPPING", score: 0.997, box: [69, 76, 464, 123] },
+      { text: "SHIP", score: 1.0, box: [82, 154, 176, 191] },
+      { text: "TO:", score: 1.0, box: [171, 155, 249, 197] },
+      { text: "QA Recipient Eight", score: 0.999, box: [76, 210, 378, 266] },
+      { text: "House", score: 1.0, box: [74, 259, 189, 300] },
+      { text: "3,", score: 0.982, box: [175, 266, 227, 300] },
+      { text: "Demo", score: 1.0, box: [214, 267, 324, 306] },
+      { text: "Garden", score: 1.0, box: [319, 271, 444, 314] },
+      { text: "Indore, Madhya", score: 1.0, box: [71, 305, 325, 358] },
+      { text: "Pradesh 452001", score: 0.997, box: [319, 318, 581, 371] },
+      { text: "FROM:", score: 1.0, box: [65, 454, 192, 499] },
+      { text: "Sample", score: 1.0, box: [60, 515, 192, 562] },
+      { text: "Distribution Office", score: 0.998, box: [170, 520, 476, 575] },
+      { text: "Warehouse", score: 1.0, box: [59, 564, 245, 609] },
+      { text: "6, Model Road", score: 0.978, box: [235, 572, 471, 622] },
+      { text: "Mobile:", score: 0.999, box: [56, 613, 184, 655] },
+      { text: "9000000088", score: 0.963, box: [173, 619, 382, 666] },
+      { text: "AWB: LLTEST000008", score: 0.983, box: [45, 839, 327, 883] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("QA Recipient Eight");
+    expect(res.receiverAddress).toBe("House 3, Demo Garden, Indore, Madhya Pradesh");
+    expect(res.pinCode).toBe("452001");
+    expect(res.city).toBe("Indore");
+    expect(res.state).toBe("Madhya Pradesh");
+    expect(res.receiverPhone).toBeNull();
+    expect(res.senderName).toBe("Sample Distribution Office");
+    expect(res.senderPhone).toBe("9000000088");
+    expect(res.senderAddress).toBe("Warehouse 6, Model Road");
+    expect(res.senderCity).toBeNull();
+    expect(res.senderState).toBeNull();
+    expect(res.senderPinCode).toBeNull();
+    expect(res.awbNumber).toBe("LLTEST000008");
+  });
 });

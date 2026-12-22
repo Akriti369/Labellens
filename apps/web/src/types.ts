@@ -77,6 +77,21 @@ export interface ParsedLabelResult {
   referenceNumber: string | null;
   senderPhoneDetected: string | null;
   senderPhoneExcluded: boolean;
+  senderName: string | null;
+  senderPhone: string | null;
+  senderPhones: string[];
+  senderLandlinePhone: string | null;
+  senderAddress: string | null;
+  senderPinCode: string | null;
+  senderCity: string | null;
+  senderState: string | null;
+  senderCountry: string | null;
+  senderExtractionCompleteness: number;
+  senderOwnershipConfidence: number;
+  senderNeedsReview: boolean;
+  senderReviewReasons: string[];
+  senderFieldConfidence: FieldConfidenceMap;
+  senderFieldBoxes: FieldBoxesMap;
   ocrConfidence: number;
   extractionCompleteness: number;
   fieldConfidence: FieldConfidenceMap;
@@ -115,6 +130,8 @@ export interface ScanResponse {
 
 export interface EvaluationAggregate {
   available: boolean;
+  source?: string;
+  sourceLabel?: string;
   message?: string;
   generatedAt?: string;
   totalDiscovered?: number;
@@ -122,11 +139,23 @@ export interface EvaluationAggregate {
   failedOcr?: number;
   qualityGateWarnings?: number;
   improved?: {
+    receiverNamesExtracted?: number;
     receiverPhonesExtracted: number;
+    receiverAddressesExtracted?: number;
+    receiverPinsExtracted?: number;
     missingPhoneOrReviewFlagged: number;
     senderPhonesExcluded: number;
     ambiguousCases: number;
     manualReviewRatePct: number;
+  };
+  sender?: {
+    senderNamesExtracted: number;
+    senderPhonesExtracted: number;
+    senderAddressesExtracted: number;
+    senderPinsExtracted: number;
+    senderReviewFlagged: number;
+    senderReviewRatePct: number;
+    crossBlockAssignments: number;
   };
   baseline?: {
     receiverPhonesExtracted: number;

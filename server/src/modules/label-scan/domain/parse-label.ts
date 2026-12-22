@@ -10,6 +10,13 @@ import type {
   PastCorrection,
   PhoneCandidateTrace,
 } from "./types";
+import { validateLocationWithPinReference } from "./pin-reference";
+import {
+  classifyMetadataLine,
+  isInvalidCityCandidate,
+  STATE_PREFIX_CONTINUATIONS,
+  stripContactCaptions,
+} from "./semantic-validator";
 
 const RECEIVER_HEADING_RE =
   /^\s*(?:to|ship\s*to|consignee(?:\s*\(\s*ship\s*to\s*\))?|receiver|recipient|deliver\s*to)\b\s*[:,-]?\s*(.*)$/i;
@@ -18,7 +25,10 @@ const PURE_RECEIVER_ANCHOR_RE =
   /^(?:to|ship\s*to|consignee(?:\s*\(\s*ship\s*to\s*\))?|receiver|recipient|deliver\s*to)\s*[:,-]*$/i;
 
 const SENDER_HEADING_RE =
-  /^\s*(?:from|sender|shipper|return\s*to)\b\s*[:,-]?\s*(.*)$/i;
+  /^\s*(?:from|sender|shipper|return\s*to|dispatch\s*address|shipped\s*from|return\s*address|pickup\s*address|origin\s*address)\b\s*[:,-]?\s*(.*)$/i;
+
+const PURE_SENDER_ANCHOR_RE =
+  /^(?:from|sender|shipper|return\s*to|dispatch\s*address|shipped\s*from|return\s*address|pickup\s*address|origin\s*address)\s*[:,-]*$/i;
 
 const BUYER_HEADING_RE =
   /^\s*(?:buyer(?:\s*\(\s*bill\s*to\s*\))?|bill\s*to|sold\s*by)\b\s*[:,-]?\s*(.*)$/i;
@@ -32,9 +42,6 @@ const INVOICE_METADATA_LINE_RE =
 const TRACKING_OR_REF_LINE_RE =
   /\b(?:awb|waybill|e[\s-]*way\s*bill|tracking|dispatch\s*doc|other\s*references?|reference\s*(?:no|number)|ref\.?\s*(?:no|number)|order\s*(?:no|number)|serial\s*(?:no|number)|invoice\s*(?:no|number)|gst(?:in)?|pan\s*no)\b/i;
 
-const PHONE_CAPTION_RE =
-  /\b(?:ph(?:one)?\s*(?:no\.?)?|mob(?:ile)?\s*(?:no\.?)?|mo|tel|contact|call)\s*[:.\-]?\s*/gi;
-
 const COMPANY_SUFFIX_RE =
   /\b(?:pvt\.?\s*ltd\.?|private\s+limited|limited|ltd\.?|llp|inc\.?|corp\.?|enterprises|solutions|industries|traders|services|logistics|overseas)\b/i;
 
@@ -42,11 +49,13 @@ const ADDRESS_EVIDENCE_RE =
   /\b(?:road|rd|street|st|lane|ln|plot|sector|nagar|park|floor|flr|flat|apt|house|building|bldg|dist|district|pin|pincode|colony|village|market|bazar|bazaar|chowk|marg|phase|block|industrial|estate|highway|near|opp|opposite|behind|c\/o|p\.?o\.?|india)\b/i;
 
 const BRANDING_HEADER_RE =
-  /\b(?:tax\s*invoice|delivery\s*note|original\s*for\s*consignee|solutions|kettle|express|courier|www\.|http|e-?mail)\b/i;
+  /\b(?:tax\s*invoice|delivery\s*note|original\s*for\s*consignee|solutions|kettle|express|courier|www\.|http|e-?mail|paper\s*co\.?|packing\s*label)\b/i;
 
 const MOBILE_RE = /(?:\+?91[\s\-]*)?(?:0[\s\-]*)?([6-9]\d{4}[\s\-]?\d{5})\b/g;
 const LANDLINE_RE = /\b(0[1-9]\d{1,3}[\s\-]?\d{6,8})\b/g;
 const PIN_RE = /\b([1-9]\d{5})\b/;
+
+const CITY_STATES = new Set(["new delhi", "delhi", "chandigarh", "puducherry"]);
 
 const INDIAN_STATES = [
   "Andhra Pradesh",
@@ -77,8 +86,8 @@ const INDIAN_STATES = [
   "Uttar Pradesh",
   "Uttarakhand",
   "West Bengal",
-  "Delhi",
   "New Delhi",
+  "Delhi",
   "Chandigarh",
   "Puducherry",
   "Jammu and Kashmir",
@@ -146,17 +155,62 @@ function extractMobilesFromLine(line: OCRLine, barcodeSet: Set<string>): Array<{
 
 function mergeSameRowPieces(lines: OCRLine[]): OCRLine[] {
   if (lines.length <= 1) return lines;
-  const sorted = [...lines].sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+
+  // Cluster into horizontal rows by center-Y first so slightly tilted rows
+  // (e.g. "Indore," + "Madhya" + "Pradesh 452010") sort strictly left-to-right.
+  const byY = [...lines].sort((a, b) => lineCenterY(a) - lineCenterY(b) || a.box[0] - b.box[0]);
+  const rows: OCRLine[][] = [];
+  for (const line of byY) {
+    const lastRow = rows[rows.length - 1];
+    if (lastRow) {
+      const refLine = lastRow[0];
+      const avgH = (lineHeight(refLine) + lineHeight(line)) / 2;
+      if (Math.abs(lineCenterY(refLine) - lineCenterY(line)) <= avgH * 0.55) {
+        lastRow.push(line);
+        continue;
+      }
+    }
+    rows.push([line]);
+  }
+
+  const ordered: OCRLine[] = [];
+  for (const row of rows) {
+    row.sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1]);
+    ordered.push(...row);
+  }
+
   const merged: OCRLine[] = [];
 
-  for (const line of sorted) {
+  for (const line of ordered) {
     const prev = merged[merged.length - 1];
     if (prev) {
       const avgH = (lineHeight(prev) + lineHeight(line)) / 2;
-      const sameRow = Math.abs(lineCenterY(prev) - lineCenterY(line)) <= avgH * 0.45;
+      const sameRow = Math.abs(lineCenterY(prev) - lineCenterY(line)) <= avgH * 0.55;
       const horizontalGap = line.box[0] - prev.box[2];
-      // Join only close same-row pieces; keep wide side-by-side columns separate
-      if (sameRow && horizontalGap >= -avgH * 0.3 && horizontalGap <= avgH * 1.4) {
+      const nextHasHeading = classifyHeading(line.text) !== null;
+      const prevHasHeading = classifyHeading(prev.text) !== null;
+      const prevMeta = classifyMetadataLine(prev.text).isMetadata;
+      const nextMeta = classifyMetadataLine(line.text).isMetadata;
+      const nextStartsPhoneCaption = /^\s*(?:ph(?:one)?|mob(?:ile)?|mo|tel|contact|call)\s*[:.\-]/i.test(
+        line.text
+      );
+      const prevEndsWithCaption = /[:\-]\s*$/.test(prev.text.trim());
+      const maxGap = prevEndsWithCaption
+        ? avgH * 0.9
+        : !prevHasHeading && !nextHasHeading && !nextStartsPhoneCaption
+        ? avgH * 0.95
+        : avgH * 0.45;
+      const isSplitHeadingPair =
+        /^(?:ship|return|deliver|bill|sold|dispatch|pickup|origin)$/i.test(prev.text.trim()) &&
+        /^(?:to|from|by|address)\s*[:,-]*$/i.test(line.text.trim());
+      const crossesBoundary =
+        (!isSplitHeadingPair && nextHasHeading) ||
+        nextStartsPhoneCaption ||
+        prevMeta !== nextMeta ||
+        (prevHasHeading && horizontalGap > avgH * 0.45);
+
+      // Join only close same-row pieces; never merge across semantic block headings, metadata, or columns
+      if (!crossesBoundary && sameRow && horizontalGap >= -avgH * 0.55 && horizontalGap <= maxGap) {
         prev.text = `${prev.text.trim()} ${line.text.trim()}`.trim();
         prev.score = Math.min(prev.score, line.score);
         prev.box = [
@@ -223,6 +277,7 @@ export function segmentBlocks(lines: OCRLine[]): { blocks: AddressBlock[]; lineT
 
   for (const line of ordered) {
     const headingMatch = classifyHeading(line.text);
+    const meta = classifyMetadataLine(line.text);
     const isNoise = COURIER_NOISE_RE.test(line.text) || INVOICE_METADATA_LINE_RE.test(line.text);
     const isTrackingOrRef = TRACKING_OR_REF_LINE_RE.test(line.text);
 
@@ -237,11 +292,11 @@ export function segmentBlocks(lines: OCRLine[]): { blocks: AddressBlock[]; lineT
       continue;
     }
 
-    if (isNoise || isTrackingOrRef) {
+    if (meta.isMetadata || isNoise || isTrackingOrRef) {
       // Only treat as standalone noise/tracking block if it is NOT a receiver address line containing a PIN or State Name
       const isReceiverStateLine = /^state\s*name\s*:/i.test(line.text);
       if (!isReceiverStateLine) {
-        const role: BlockRole = isTrackingOrRef ? "tracking" : "courier";
+        const role: BlockRole = meta.category === "tracking" || isTrackingOrRef ? "tracking" : "courier";
         createBlock(role, null, line);
         continue;
       }
@@ -283,6 +338,70 @@ export function segmentBlocks(lines: OCRLine[]): { blocks: AddressBlock[]; lineT
   }
 
   return { blocks, lineToBlock };
+}
+
+/**
+ * Associates nearby UNKNOWN address/location blocks with an explicit target party
+ * ("receiver" or "sender") only when spatially contiguous and strictly closer to
+ * that party than to any conflicting party block.
+ */
+function attachAdjacentUnknownBlocks(
+  blocks: AddressBlock[],
+  lineToBlock: Map<OCRLine, AddressBlock>,
+  targetRole: "receiver" | "sender"
+): void {
+  const targetBlocks = blocks.filter((b) => b.role === targetRole);
+  if (targetBlocks.length === 0) return;
+  const conflictBlocks = blocks.filter(
+    (b) => (b.role === "receiver" || b.role === "sender" || b.role === "buyer") && b.role !== targetRole
+  );
+
+  for (const unk of blocks) {
+    if (unk.role !== "unknown" || unk.lines.length === 0) continue;
+    if (unk.lines.some((l) => classifyMetadataLine(l.text).isMetadata)) continue;
+    const joined = unk.lines.map((l) => l.text).join(" ");
+    const hasSemanticEvidence =
+      ADDRESS_EVIDENCE_RE.test(joined) ||
+      PIN_RE.test(joined) ||
+      INDIAN_STATES.some((s) => new RegExp(`\\b${s}\\b`, "i").test(joined)) ||
+      unk.lines.some((l) => /,/.test(l.text) || /\d/.test(l.text));
+    if (!hasSemanticEvidence || BRANDING_HEADER_RE.test(joined)) continue;
+
+    const avgH = unk.lines.reduce((s, l) => s + lineHeight(l), 0) / unk.lines.length;
+    let bestTarget: AddressBlock | null = null;
+    let bestDist = Infinity;
+    for (const tb of targetBlocks) {
+      // Never pull unknown lines that sit strictly above an explicit party heading
+      const headingTop = tb.lines[0]?.box[1] ?? tb.box[1];
+      if (tb.heading && unk.box[3] <= headingTop + avgH * 0.25) continue;
+      const d = boxDistance(tb.box, unk.box);
+      if (d < bestDist) {
+        bestDist = d;
+        bestTarget = tb;
+      }
+    }
+    if (!bestTarget || bestDist > avgH * 3.5) continue;
+
+    const conflictDist =
+      conflictBlocks.length > 0
+        ? Math.min(...conflictBlocks.map((c) => boxDistance(c.box, unk.box)))
+        : Infinity;
+    if (bestDist >= conflictDist) continue;
+
+    unk.role = targetRole;
+    for (const l of unk.lines) {
+      bestTarget.lines.push(l);
+      lineToBlock.set(l, bestTarget);
+    }
+    bestTarget.lines.sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+    bestTarget.box = [
+      Math.min(bestTarget.box[0], unk.box[0]),
+      Math.min(bestTarget.box[1], unk.box[1]),
+      Math.max(bestTarget.box[2], unk.box[2]),
+      Math.max(bestTarget.box[3], unk.box[3]),
+    ];
+    unk.lines = [];
+  }
 }
 
 /**
@@ -337,39 +456,41 @@ function extractLandlineFromLines(
   return null;
 }
 
-function collectPhonesFromReceiverBlocks(
-  receiverBlocks: AddressBlock[],
+function collectPhonesFromBlocks(
+  partyBlocks: AddressBlock[],
+  role: "receiver" | "sender",
   barcodeSet: Set<string>,
-  trace: PhoneCandidateTrace[]
+  trace?: PhoneCandidateTrace[]
 ): Array<{ phone: string; score: number; lineText: string; box: [number, number, number, number] }> {
   const found: Array<{ phone: string; score: number; lineText: string; box: [number, number, number, number] }> = [];
   const seen = new Set<string>();
 
-  for (const block of receiverBlocks) {
+  for (const block of partyBlocks) {
     for (const line of block.lines) {
+      if (line.score < 0.5) continue;
       const mobiles = extractMobilesFromLine(line, barcodeSet);
       for (const m of mobiles) {
         if (seen.has(m.normalized)) {
-          trace.push({
+          trace?.push({
             raw: m.raw,
             normalized: m.normalized,
             lineText: line.text,
             ocrScore: line.score,
-            blockRole: "receiver",
+            blockRole: role,
             decision: "accepted",
-            reason: "Duplicate receiver mobile deduplicated",
+            reason: `Duplicate ${role} mobile deduplicated`,
           });
           continue;
         }
         seen.add(m.normalized);
-        trace.push({
+        trace?.push({
           raw: m.raw,
           normalized: m.normalized,
           lineText: line.text,
           ocrScore: line.score,
-          blockRole: "receiver",
+          blockRole: role,
           decision: "accepted",
-          reason: "Owned by explicit receiver block",
+          reason: `Owned by explicit ${role} block`,
         });
         found.push({ phone: m.normalized, score: line.score, lineText: line.text, box: line.box });
       }
@@ -391,6 +512,7 @@ function salvageFromLines(
   const hasExplicitReceiverBlock = receiverBlocks.length > 0;
 
   for (const line of lines) {
+    if (line.score < 0.5) continue;
     const block = lineToBlock.get(line);
     const role: BlockRole = block?.role ?? "unknown";
     const mobiles = extractMobilesFromLine(line, barcodeSet);
@@ -488,8 +610,7 @@ function cleanAddressLine(text: string): string {
   MOBILE_RE.lastIndex = 0;
   cleaned = cleaned.replace(LANDLINE_RE, " ");
   LANDLINE_RE.lastIndex = 0;
-  cleaned = cleaned.replace(PHONE_CAPTION_RE, " ");
-  PHONE_CAPTION_RE.lastIndex = 0;
+  cleaned = stripContactCaptions(cleaned);
   cleaned = cleaned.replace(/\b(?:pin(?:\s*code)?|pincode)\b\s*[:.\-]*\s*[1-9]\d{5}/gi, " ");
   cleaned = cleaned.replace(PIN_RE, " ");
   cleaned = cleaned.replace(/\bstate\s*name\s*[:.\-]*/gi, " ");
@@ -501,7 +622,7 @@ function cleanAddressLine(text: string): string {
   return cleaned;
 }
 
-function extractReceiverDetails(targetLines: OCRLine[]): {
+function extractPartyDetails(targetLines: OCRLine[]): {
   name: string | null;
   address: string | null;
   pinCode: string | null;
@@ -538,16 +659,49 @@ function extractReceiverDetails(targetLines: OCRLine[]): {
   const addressScores: number[] = [];
   const addressBoxes: Array<[number, number, number, number]> = [];
 
-  for (const rawLine of targetLines) {
+  // Reconstruct fragmented multiword state lines (e.g., "Indore, Madhya" + "Pradesh 452010")
+  const reconstructedLines: OCRLine[] = [];
+  for (let i = 0; i < targetLines.length; i++) {
+    const cur = targetLines[i];
+    const next = targetLines[i + 1];
+    if (next && cur.score >= 0.5 && next.score >= 0.5) {
+      const curTrim = cur.text.trim();
+      const nextTrim = next.text.trim();
+      const lastWordMatch = curTrim.match(/([A-Za-z]+(?:\s+and)?)\s*$/i);
+      const prefixKey = lastWordMatch?.[1]?.toLowerCase() ?? "";
+      const expectedSuffixes = STATE_PREFIX_CONTINUATIONS[prefixKey];
+      if (
+        expectedSuffixes &&
+        expectedSuffixes.some((suf) => new RegExp(`^${suf}\\b`, "i").test(nextTrim))
+      ) {
+        reconstructedLines.push({
+          text: `${curTrim} ${nextTrim}`,
+          score: Math.min(cur.score, next.score),
+          box: [
+            Math.min(cur.box[0], next.box[0]),
+            Math.min(cur.box[1], next.box[1]),
+            Math.max(cur.box[2], next.box[2]),
+            Math.max(cur.box[3], next.box[3]),
+          ],
+        });
+        i++;
+        continue;
+      }
+    }
+    reconstructedLines.push(cur);
+  }
+
+  for (const rawLine of reconstructedLines) {
+    if (rawLine.score < 0.5) continue;
     let text = rawLine.text.trim();
-    if (PURE_RECEIVER_ANCHOR_RE.test(text)) continue;
+    if (PURE_RECEIVER_ANCHOR_RE.test(text) || PURE_SENDER_ANCHOR_RE.test(text)) continue;
 
     const heading = classifyHeading(text);
     if (heading) text = heading.remainder;
-    if (!text || PURE_RECEIVER_ANCHOR_RE.test(text)) continue;
+    if (!text || PURE_RECEIVER_ANCHOR_RE.test(text) || PURE_SENDER_ANCHOR_RE.test(text)) continue;
 
-    // Exclude unrelated invoice metadata lines
-    if (INVOICE_METADATA_LINE_RE.test(text)) continue;
+    // Exclude unrelated invoice, payment, hub, weight, date, and sample/disclaimer metadata
+    if (INVOICE_METADATA_LINE_RE.test(text) || classifyMetadataLine(text).isMetadata) continue;
 
     // Country check (India must never be returned as state)
     if (/\bindia\b/i.test(text) && !country) {
@@ -599,11 +753,39 @@ function extractReceiverDetails(targetLines: OCRLine[]): {
           const candidate = parts[parts.length - 1];
           const isState = INDIAN_STATES.some((s) => s.toLowerCase() === candidate.toLowerCase());
           if (!isState) {
-            city = candidate;
-            cityScore = rawLine.score;
-            cityBox = rawLine.box;
+            // Also check if candidate ends with a multiword state without comma (e.g. "Indore Madhya Pradesh")
+            const matchedEndState = INDIAN_STATES.find((s) =>
+              new RegExp(`\\b${s}$`, "i").test(candidate)
+            );
+            if (matchedEndState && candidate.length > matchedEndState.length) {
+              if (!state) {
+                state = matchedEndState;
+                stateScore = rawLine.score;
+                stateBox = rawLine.box;
+              }
+              const strippedCity = candidate
+                .slice(0, candidate.length - matchedEndState.length)
+                .replace(/[,-\s]+$/, "")
+                .trim();
+              if (strippedCity && !isInvalidCityCandidate(strippedCity, INDIAN_STATES)) {
+                city = strippedCity;
+                cityScore = rawLine.score;
+                cityBox = rawLine.box;
+              }
+            } else if (!isInvalidCityCandidate(candidate, INDIAN_STATES)) {
+              city = candidate;
+              cityScore = rawLine.score;
+              cityBox = rawLine.box;
+            }
           } else if (parts.length > 1) {
-            city = parts[parts.length - 2];
+            const prevCandidate = parts[parts.length - 2];
+            if (!isInvalidCityCandidate(prevCandidate, INDIAN_STATES)) {
+              city = prevCandidate;
+              cityScore = rawLine.score;
+              cityBox = rawLine.box;
+            }
+          } else if (CITY_STATES.has(candidate.toLowerCase())) {
+            city = candidate;
             cityScore = rawLine.score;
             cityBox = rawLine.box;
           }
@@ -654,11 +836,31 @@ function extractReceiverDetails(targetLines: OCRLine[]): {
       continue;
     }
 
-    // Preserve legitimate building/plot/floor/locality address lines
-    if (strippedContact.length >= 2) {
+    // Preserve legitimate building/plot/floor/locality address lines (including short numeric tokens)
+    if (strippedContact.length >= 2 || /^\d+[a-z]?$/i.test(strippedContact)) {
       addressParts.push(strippedContact);
       addressScores.push(rawLine.score);
       addressBoxes.push(rawLine.box);
+    }
+  }
+
+  if (!city && (state || pinCode) && addressParts.length > 0) {
+    for (let idx = addressParts.length - 1; idx >= 0 && !city; idx--) {
+      const prevParts = addressParts[idx]
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const lastToken = prevParts[prevParts.length - 1];
+      if (
+        lastToken &&
+        /^[A-Za-z][A-Za-z\s]{1,30}$/.test(lastToken) &&
+        !isInvalidCityCandidate(lastToken, INDIAN_STATES) &&
+        !ADDRESS_EVIDENCE_RE.test(lastToken)
+      ) {
+        city = lastToken;
+        cityScore = addressScores[idx] ?? 0;
+        cityBox = addressBoxes[idx] ?? null;
+      }
     }
   }
 
@@ -709,18 +911,39 @@ function extractAwbAndReference(
   let refScore = 0;
   let refBox: [number, number, number, number] | null = null;
 
-  for (const line of lines) {
+  const orderedLines = [...lines].sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+  for (let i = 0; i < orderedLines.length; i++) {
+    const line = orderedLines[i];
+    const next = orderedLines[i + 1];
     if (!awbNumber) {
       const awbMatch = line.text.match(/\b(?:awb|waybill|tracking)\s*[:.#-]?\s*([A-Z0-9]{8,20})\b/i);
       if (awbMatch) {
         awbNumber = awbMatch[1];
         awbScore = line.score;
         awbBox = line.box;
+      } else if (
+        next &&
+        /^\s*(?:awb|waybill|air\s*waybill|tracking)(?:\s*\/\s*(?:awb|waybill|tracking))?\s*(?:no\.?|number|id)?\s*[:.#-]*\s*$/i.test(
+          line.text.trim()
+        )
+      ) {
+        const nextVal = next.text.trim();
+        const vGap = next.box[1] - line.box[3];
+        if (
+          vGap >= -5 &&
+          vGap <= lineHeight(line) * 3.0 &&
+          /^[A-Z0-9\-]{6,22}$/i.test(nextVal) &&
+          (nextVal.match(/\d/g)?.length ?? 0) >= 4
+        ) {
+          awbNumber = nextVal;
+          awbScore = Math.min(line.score, next.score);
+          awbBox = next.box;
+        }
       }
     }
     if (!referenceNumber) {
       const refMatch = line.text.match(
-        /\b(?:other\s*references?|reference\s*(?:no\.?|number)|ref\.?\s*(?:no\.?|number)|order\s*(?:no\.?|number)|serial\s*(?:no\.?|number))\s*[:.#-]?\s*([A-Z0-9][A-Z0-9\-\/]{3,23})\b/i
+        /\b(?:other\s*references?|reference\s*(?:no\.?|number)?|ref\.?\s*(?:no\.?|number)|ref\.?(?=\s*[:.#-])|order\s*(?:no\.?|number)|serial\s*(?:no\.?|number))\s*[:.#-]?\s*([A-Z0-9][A-Z0-9\-\/]{3,23})\b/i
       );
       if (
         refMatch &&
@@ -746,17 +969,25 @@ export function parseLabel(
   barcodes: BarcodeCandidate[] = [],
   _pastCorrections: PastCorrection[] = []
 ): ParsedLabelResult {
-  const validLines = mergeSameRowPieces(lines.filter((l) => l.score >= 0.5));
+  // Preserve low-confidence (>= 0.25) explicit heading lines as structural ownership
+  // boundaries before filtering < 0.50 lines for value extraction.
+  const boundaryOrValidLines = mergeSameRowPieces(
+    lines.filter((l) => l.score >= 0.5 || (l.score >= 0.25 && classifyHeading(l.text) !== null))
+  );
+  const validLines = boundaryOrValidLines.filter((l) => l.score >= 0.5);
   const barcodeSet = new Set(
     barcodes.map((b) => b.value.replace(/\D/g, "")).filter(Boolean)
   );
 
-  const { blocks, lineToBlock } = segmentBlocks(validLines);
-  let receiverBlocks = blocks.filter((b) => b.role === "receiver");
+  const { blocks, lineToBlock } = segmentBlocks(boundaryOrValidLines);
+  attachAdjacentUnknownBlocks(blocks, lineToBlock, "receiver");
+  attachAdjacentUnknownBlocks(blocks, lineToBlock, "sender");
+  const activeBlocks = blocks.filter((b) => b.lines.length > 0);
+  let receiverBlocks = activeBlocks.filter((b) => b.role === "receiver");
   let inferredUnlabelled = false;
 
   if (receiverBlocks.length === 0) {
-    const inferred = inferUnlabelledReceiverBlock(blocks);
+    const inferred = inferUnlabelledReceiverBlock(activeBlocks);
     if (inferred) {
       inferred.role = "receiver";
       receiverBlocks = [inferred];
@@ -764,14 +995,25 @@ export function parseLabel(
     }
   }
 
-  const senderBlocks = blocks.filter((b) => b.role === "sender");
+  const senderBlocks = activeBlocks.filter((b) => b.role === "sender");
   const trace: PhoneCandidateTrace[] = [];
 
-  const explicitMatches = collectPhonesFromReceiverBlocks(receiverBlocks, barcodeSet, trace);
+  const explicitMatches = collectPhonesFromBlocks(receiverBlocks, "receiver", barcodeSet, trace);
   const existingPhones = new Set(explicitMatches.map((m) => m.phone));
 
   const receiverLandline = extractLandlineFromLines(
     receiverBlocks.flatMap((b) => b.lines),
+    barcodeSet
+  );
+
+  // Extract sender phones & landline strictly from sender-owned blocks
+  const senderMatches = collectPhonesFromBlocks(senderBlocks, "sender", barcodeSet);
+  const senderPhones = senderMatches.map((m) => m.phone);
+  const senderPhone = senderPhones[0] ?? null;
+  const senderPhoneScore = senderMatches[0]?.score ?? 0;
+  const senderPhoneBox = senderMatches[0]?.box ?? null;
+  const senderLandline = extractLandlineFromLines(
+    senderBlocks.flatMap((b) => b.lines),
     barcodeSet
   );
 
@@ -813,7 +1055,10 @@ export function parseLabel(
 
   const targetLines =
     receiverBlocks.length > 0 ? receiverBlocks.flatMap((b) => b.lines) : [];
-  const details = extractReceiverDetails(targetLines);
+  const details = extractPartyDetails(targetLines);
+  const senderTargetLines =
+    senderBlocks.length > 0 ? senderBlocks.flatMap((b) => b.lines) : [];
+  const senderDetails = extractPartyDetails(senderTargetLines);
   const awbRef = extractAwbAndReference(validLines, barcodes);
 
   const reviewReasons: string[] = [];
@@ -836,6 +1081,45 @@ export function parseLabel(
   if (!details.name) reviewReasons.push("Receiver name missing");
   if (!details.address) reviewReasons.push("Receiver address missing");
   if (!details.pinCode) reviewReasons.push("Destination PIN missing");
+  if (details.pinCode && !details.city) reviewReasons.push("Destination city missing");
+  if (details.pinCode && !details.state) reviewReasons.push("Destination state missing");
+
+  const receiverPinValidation = validateLocationWithPinReference(
+    details.pinCode,
+    details.city,
+    details.state
+  );
+  if (receiverPinValidation.conflict && receiverPinValidation.reason) {
+    reviewReasons.push(receiverPinValidation.reason);
+  }
+
+  const nonLocationAddress = details.address
+    ? details.address
+        .split(",")
+        .map((p) => p.trim())
+        .filter((p) => p && p !== details.city && p !== details.state && p !== details.country)
+        .join(" ")
+        .trim()
+    : "";
+  const truncatedAddress =
+    Boolean(details.address) &&
+    nonLocationAddress.length > 0 &&
+    !/\s/.test(nonLocationAddress) &&
+    !/\d/.test(nonLocationAddress) &&
+    nonLocationAddress.length < 14;
+  if (truncatedAddress) {
+    reviewReasons.push("Receiver address appears incomplete — verify");
+  }
+
+  const calibratedAddressConf = truncatedAddress
+    ? Math.min(details.confidences.address, 0.55)
+    : details.confidences.address;
+  const calibratedCityConf = receiverPinValidation.conflict
+    ? Math.min(details.confidences.city, 0.55)
+    : details.confidences.city;
+  const calibratedStateConf = receiverPinValidation.conflict
+    ? Math.min(details.confidences.state, 0.55)
+    : details.confidences.state;
 
   const essentialPresent = [details.name, receiverPhone, details.address, details.pinCode].filter(Boolean).length;
   const extractionCompleteness = Number((essentialPresent / 4).toFixed(2));
@@ -847,10 +1131,10 @@ export function parseLabel(
     name: details.confidences.name,
     phone: receiverPhone ? Number(primaryScore.toFixed(3)) : 0,
     landline: receiverLandline ? Number(receiverLandline.score.toFixed(3)) : 0,
-    address: details.confidences.address,
+    address: calibratedAddressConf,
     pinCode: details.confidences.pinCode,
-    city: details.confidences.city,
-    state: details.confidences.state,
+    city: calibratedCityConf,
+    state: calibratedStateConf,
     country: details.confidences.country,
     awb: Number(awbRef.awbScore.toFixed(3)),
     reference: Number(awbRef.refScore.toFixed(3)),
@@ -890,6 +1174,62 @@ export function parseLabel(
     reference: awbRef.referenceNumber ? null : "No valid reference number detected",
   };
 
+  const senderReviewReasons: string[] = [];
+  const senderPinValidation = validateLocationWithPinReference(
+    senderDetails.pinCode,
+    senderDetails.city,
+    senderDetails.state
+  );
+  if (senderBlocks.length === 0) {
+    senderReviewReasons.push("No explicit sender block detected");
+  } else {
+    if (!senderDetails.name) senderReviewReasons.push("Sender name missing");
+    if (!senderPhone) senderReviewReasons.push("Sender phone missing");
+    if (!senderDetails.address) senderReviewReasons.push("Sender address missing");
+    if (!senderDetails.pinCode) senderReviewReasons.push("Sender PIN missing");
+    if (senderDetails.pinCode && !senderDetails.city) senderReviewReasons.push("Sender city missing");
+    if (senderDetails.pinCode && !senderDetails.state) senderReviewReasons.push("Sender state missing");
+    if (senderPinValidation.conflict && senderPinValidation.reason) {
+      senderReviewReasons.push(senderPinValidation.reason);
+    }
+  }
+
+  const senderEssentialPresent = [
+    senderDetails.name,
+    senderPhone,
+    senderDetails.address,
+    senderDetails.pinCode,
+  ].filter(Boolean).length;
+  const senderExtractionCompleteness = Number((senderEssentialPresent / 4).toFixed(2));
+  const senderOwnershipConfidence = senderBlocks.length > 0 ? 1.0 : 0.0;
+  const senderNeedsReview = senderBlocks.length === 0 || senderReviewReasons.length > 0 || (Boolean(senderPhone) && senderPhoneScore < 0.85);
+
+  const senderFieldConfidence: FieldConfidenceMap = {
+    name: senderDetails.confidences.name,
+    phone: senderPhone ? Number(senderPhoneScore.toFixed(3)) : 0,
+    landline: senderLandline ? Number(senderLandline.score.toFixed(3)) : 0,
+    address: senderDetails.confidences.address,
+    pinCode: senderDetails.confidences.pinCode,
+    city: senderPinValidation.conflict ? Math.min(senderDetails.confidences.city, 0.55) : senderDetails.confidences.city,
+    state: senderPinValidation.conflict ? Math.min(senderDetails.confidences.state, 0.55) : senderDetails.confidences.state,
+    country: senderDetails.confidences.country,
+    awb: 0,
+    reference: 0,
+  };
+
+  const senderFieldBoxes: FieldBoxesMap = {
+    name: senderDetails.boxes.name,
+    phone: senderPhoneBox,
+    landline: senderLandline?.box ?? null,
+    address: senderDetails.boxes.address,
+    pinCode: senderDetails.boxes.pinCode,
+    city: senderDetails.boxes.city,
+    state: senderDetails.boxes.state,
+    country: senderDetails.boxes.country,
+    awb: null,
+    reference: null,
+  };
+
   return {
     receiverName: details.name,
     receiverPhone,
@@ -900,11 +1240,26 @@ export function parseLabel(
     city: details.city,
     state: details.state,
     country: details.country,
-    cityStateVerified: false,
+    cityStateVerified: receiverPinValidation.verified,
     awbNumber: awbRef.awbNumber,
     referenceNumber: awbRef.referenceNumber,
     senderPhoneDetected: senderExcludedEntry?.normalized ?? null,
     senderPhoneExcluded: Boolean(senderExcludedEntry),
+    senderName: senderDetails.name,
+    senderPhone,
+    senderPhones,
+    senderLandlinePhone: senderLandline?.number ?? null,
+    senderAddress: senderDetails.address,
+    senderPinCode: senderDetails.pinCode,
+    senderCity: senderDetails.city,
+    senderState: senderDetails.state,
+    senderCountry: senderDetails.country,
+    senderExtractionCompleteness,
+    senderOwnershipConfidence,
+    senderNeedsReview,
+    senderReviewReasons,
+    senderFieldConfidence,
+    senderFieldBoxes,
     ocrConfidence: avgOcrConfidence,
     extractionCompleteness,
     fieldConfidence,
@@ -914,7 +1269,7 @@ export function parseLabel(
     sure,
     needsReview,
     reviewReasons,
-    blocks,
+    blocks: activeBlocks,
     decisionTrace: trace,
   };
 }

@@ -167,5 +167,111 @@ class LabelOCREngine:
             "ocrTimeMs": elapsed_ms,
         }
 
+    def run_selective_recovery(
+        self,
+        upright_bgr: np.ndarray,
+        lines: List[Dict[str, Any]],
+        parsed: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        Targeted second OCR pass ONLY on the affected region when essential receiver
+        fields are missing or have low OCR confidence (< 0.72). Benchmarks latency and
+        retains original lines unless stronger evidence is recovered.
+        """
+        missing_essential = any(
+            not parsed.get(k) for k in ("receiverName", "receiverAddress", "pinCode", "state")
+        )
+        low_conf_lines = [l for l in lines if float(l.get("score", 0)) < 0.72]
+        if not missing_essential and not low_conf_lines:
+            return {"attempted": False, "used": False, "recoveryTimeMs": 0.0, "lines": lines}
+
+        h, w = upright_bgr.shape[:2]
+        target_box: Optional[List[int]] = None
+        for blk in parsed.get("blocks", []):
+            if blk.get("role") == "receiver" and blk.get("box"):
+                target_box = blk["box"]
+                break
+
+        if target_box is None and low_conf_lines:
+            xs1 = [int(l["box"][0]) for l in low_conf_lines]
+            ys1 = [int(l["box"][1]) for l in low_conf_lines]
+            xs2 = [int(l["box"][2]) for l in low_conf_lines]
+            ys2 = [int(l["box"][3]) for l in low_conf_lines]
+            target_box = [min(xs1), min(ys1), max(xs2), max(ys2)]
+
+        if target_box is None:
+            return {"attempted": False, "used": False, "recoveryTimeMs": 0.0, "lines": lines}
+
+        pad = 36
+        x1 = max(0, int(target_box[0]) - pad)
+        y1 = max(0, int(target_box[1]) - pad)
+        x2 = min(w, int(target_box[2]) + pad)
+        y2 = min(h, int(target_box[3]) + pad)
+        if x2 - x1 < 40 or y2 - y1 < 30:
+            return {"attempted": False, "used": False, "recoveryTimeMs": 0.0, "lines": lines}
+
+        t0 = time.perf_counter()
+        crop = upright_bgr[y1:y2, x1:x2]
+        # Upscale 1.5x + mild CLAHE on L-channel for contrast recovery
+        scale = 1.5 if max(crop.shape[:2]) < 900 else 1.0
+        if scale != 1.0:
+            crop = cv2.resize(
+                crop,
+                (int(round(crop.shape[1] * scale)), int(round(crop.shape[0] * scale))),
+                interpolation=cv2.INTER_CUBIC,
+            )
+        lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
+        enhanced = cv2.cvtColor(cv2.merge((clahe.apply(l_ch), a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+
+        with self._lock:
+            raw_results = self._ocr.predict(enhanced)
+
+        recovered: List[Dict[str, Any]] = []
+        for res in raw_results:
+            data = res.json.get("res", res.json) if hasattr(res, "json") else res
+            if not isinstance(data, dict):
+                continue
+            rec_texts = data.get("rec_texts") or []
+            rec_scores = data.get("rec_scores") or []
+            rec_polys = data.get("rec_polys") or data.get("dt_polys") or []
+            for idx, text in enumerate(rec_texts):
+                txt = str(text).strip()
+                if not txt:
+                    continue
+                score = float(rec_scores[idx]) if idx < len(rec_scores) else 0.0
+                poly = rec_polys[idx] if idx < len(rec_polys) else [0, 0, 0, 0]
+                bx1, by1, bx2, by2 = _poly_to_bbox(poly)
+                mapped_box = [
+                    int(round(bx1 / scale)) + x1,
+                    int(round(by1 / scale)) + y1,
+                    int(round(bx2 / scale)) + x1,
+                    int(round(by2 / scale)) + y1,
+                ]
+                recovered.append({"text": txt, "score": round(score, 4), "box": mapped_box})
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        if not recovered:
+            return {"attempted": True, "used": False, "recoveryTimeMs": elapsed_ms, "lines": lines}
+
+        orig_in_roi = [
+            l for l in lines
+            if l["box"][0] >= x1 - 10 and l["box"][1] >= y1 - 10 and l["box"][2] <= x2 + 10 and l["box"][3] <= y2 + 10
+        ]
+        orig_avg = sum(float(l["score"]) for l in orig_in_roi) / len(orig_in_roi) if orig_in_roi else 0.0
+        rec_avg = sum(float(l["score"]) for l in recovered) / len(recovered)
+
+        if rec_avg > orig_avg + 0.03 or (len(recovered) > len(orig_in_roi) and rec_avg >= orig_avg - 0.02):
+            outside = [l for l in lines if l not in orig_in_roi]
+            return {
+                "attempted": True,
+                "used": True,
+                "recoveryTimeMs": elapsed_ms,
+                "lines": outside + recovered,
+            }
+
+        return {"attempted": True, "used": False, "recoveryTimeMs": elapsed_ms, "lines": lines}
+
 
 ocr_engine = LabelOCREngine()

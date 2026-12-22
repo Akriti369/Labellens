@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { useState } from "react";
 import { EvaluationDashboard } from "./components/EvaluationDashboard";
 import { LandingPage } from "./components/LandingPage";
 import { LabelLensLogo } from "./components/Logo";
@@ -10,15 +9,6 @@ type Tab = "landing" | "scanner" | "test-lab" | "evaluation";
 
 export function App() {
   const [tab, setTab] = useState<Tab>("landing");
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    const saved = localStorage.getItem("labellens-theme");
-    return saved === "dark" ? "dark" : "light";
-  });
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("labellens-theme", theme);
-  }, [theme]);
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
@@ -53,15 +43,6 @@ export function App() {
               onClick={() => setTab("landing")}
             >
               About
-            </button>
-            <button
-              className="btn-secondary"
-              onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
-              aria-label="Toggle light or dark theme"
-              title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-              style={{ marginLeft: 6 }}
-            >
-              {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
             </button>
           </nav>
         </div>

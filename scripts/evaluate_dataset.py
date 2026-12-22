@@ -74,10 +74,20 @@ def main() -> None:
     failed_ocr = 0
     quality_rejected = 0
 
+    improved_names_extracted = 0
     improved_phones_extracted = 0
+    improved_addresses_extracted = 0
+    improved_pins_extracted = 0
     improved_flagged_review = 0
     improved_sender_excluded = 0
     improved_ambiguous = 0
+
+    sender_names_extracted = 0
+    sender_phones_extracted = 0
+    sender_addresses_extracted = 0
+    sender_pins_extracted = 0
+    sender_flagged_review = 0
+    cross_block_assignments = 0
 
     baseline_phones_extracted = 0
     baseline_sure_count = 0
@@ -134,14 +144,36 @@ def main() -> None:
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             processing_times_ms.append(elapsed_ms)
 
+            if imp.get("receiverName"):
+                improved_names_extracted += 1
             if imp.get("receiverPhone"):
                 improved_phones_extracted += 1
+            if imp.get("receiverAddress"):
+                improved_addresses_extracted += 1
+            if imp.get("pinCode"):
+                improved_pins_extracted += 1
             if imp.get("needsReview"):
                 improved_flagged_review += 1
             if imp.get("senderPhoneExcluded"):
                 improved_sender_excluded += 1
             if imp.get("receiverPhone") and not imp.get("sure"):
                 improved_ambiguous += 1
+
+            if imp.get("senderName"):
+                sender_names_extracted += 1
+            if imp.get("senderPhone"):
+                sender_phones_extracted += 1
+            if imp.get("senderAddress"):
+                sender_addresses_extracted += 1
+            if imp.get("senderPinCode"):
+                sender_pins_extracted += 1
+            if imp.get("senderNeedsReview"):
+                sender_flagged_review += 1
+
+            r_phones = set(imp.get("receiverPhones") or [])
+            s_phones = set(imp.get("senderPhones") or [])
+            if r_phones & s_phones:
+                cross_block_assignments += 1
 
             if base.get("receiverPhone"):
                 baseline_phones_extracted += 1
@@ -192,13 +224,27 @@ def main() -> None:
         "failedOcr": failed_ocr,
         "qualityGateWarnings": quality_rejected,
         "improved": {
+            "receiverNamesExtracted": improved_names_extracted,
             "receiverPhonesExtracted": improved_phones_extracted,
+            "receiverAddressesExtracted": improved_addresses_extracted,
+            "receiverPinsExtracted": improved_pins_extracted,
             "missingPhoneOrReviewFlagged": improved_flagged_review,
             "senderPhonesExcluded": improved_sender_excluded,
             "ambiguousCases": improved_ambiguous,
             "manualReviewRatePct": round((improved_flagged_review / successful_ocr) * 100, 1)
             if successful_ocr
             else 0.0,
+        },
+        "sender": {
+            "senderNamesExtracted": sender_names_extracted,
+            "senderPhonesExtracted": sender_phones_extracted,
+            "senderAddressesExtracted": sender_addresses_extracted,
+            "senderPinsExtracted": sender_pins_extracted,
+            "senderReviewFlagged": sender_flagged_review,
+            "senderReviewRatePct": round((sender_flagged_review / successful_ocr) * 100, 1)
+            if successful_ocr
+            else 0.0,
+            "crossBlockAssignments": cross_block_assignments,
         },
         "baseline": {
             "receiverPhonesExtracted": baseline_phones_extracted,

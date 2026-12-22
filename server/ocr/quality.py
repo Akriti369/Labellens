@@ -1,5 +1,5 @@
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import List, Optional
 import cv2
 import numpy as np
 
@@ -18,6 +18,7 @@ class QualityCheckResult:
     glare_ratio: float
     laplacian_variance: float
     image_bgr: Optional[np.ndarray] = None
+    warnings: List[str] = field(default_factory=list)
 
 
 def detect_image_format(data: bytes) -> Optional[str]:
@@ -41,6 +42,24 @@ def resize_longest_side(image: np.ndarray, max_side: int = MAX_LONGEST_SIDE) -> 
     new_w = max(1, int(round(w * scale)))
     new_h = max(1, int(round(h * scale)))
     return cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+
+def _has_readable_white_paper_contrast(gray: np.ndarray, laplacian_var: float) -> bool:
+    """
+    Distinguishes sharp white-paper labels (high background brightness/glare_ratio
+    but crisp dark text) from genuinely washed-out or glare-obscured images.
+    """
+    dark_text_ratio = float(np.mean(gray < 180))
+    p01, p95 = np.percentile(gray, [1, 95])
+    contrast = float(p95 - p01)
+    edges = cv2.Canny(gray, 60, 150)
+    edge_density = float(np.mean(edges > 0))
+    return (
+        dark_text_ratio >= 0.004
+        and contrast >= 60.0
+        and laplacian_var >= 120.0
+        and edge_density >= 0.005
+    )
 
 
 def validate_and_preprocess_image(data: bytes, skip_quality_gate: bool = False) -> QualityCheckResult:
@@ -73,6 +92,7 @@ def validate_and_preprocess_image(data: bytes, skip_quality_gate: bool = False) 
     mean_brightness = float(np.mean(gray))
     glare_ratio = float(np.mean(gray >= 252))
     laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    warnings: List[str] = []
 
     if not skip_quality_gate:
         if mean_brightness < 35.0:
@@ -85,26 +105,7 @@ def validate_and_preprocess_image(data: bytes, skip_quality_gate: bool = False) 
                 glare_ratio,
                 laplacian_var,
             )
-        if mean_brightness > 235.0:
-            return QualityCheckResult(
-                False,
-                f"Image is overexposed (mean brightness {mean_brightness:.1f} > 235). Retake without direct flash.",
-                w,
-                h,
-                mean_brightness,
-                glare_ratio,
-                laplacian_var,
-            )
-        if glare_ratio >= 0.55:
-            return QualityCheckResult(
-                False,
-                f"Excessive glare detected ({glare_ratio * 100:.1f}% bright pixels >= 55%). Tilt camera to avoid reflection.",
-                w,
-                h,
-                mean_brightness,
-                glare_ratio,
-                laplacian_var,
-            )
+
         if laplacian_var < 40.0:
             return QualityCheckResult(
                 False,
@@ -116,6 +117,32 @@ def validate_and_preprocess_image(data: bytes, skip_quality_gate: bool = False) 
                 laplacian_var,
             )
 
+        if mean_brightness > 235.0 or glare_ratio >= 0.55:
+            if _has_readable_white_paper_contrast(gray, laplacian_var):
+                warnings.append(
+                    "High-brightness white background detected; foreground text contrast is sufficient."
+                )
+            elif mean_brightness > 235.0:
+                return QualityCheckResult(
+                    False,
+                    f"Image is overexposed with low text contrast (mean brightness {mean_brightness:.1f} > 235). Retake without direct flash.",
+                    w,
+                    h,
+                    mean_brightness,
+                    glare_ratio,
+                    laplacian_var,
+                )
+            else:
+                return QualityCheckResult(
+                    False,
+                    f"Excessive glare obscuring text ({glare_ratio * 100:.1f}% bright pixels >= 55%). Tilt camera to avoid reflection.",
+                    w,
+                    h,
+                    mean_brightness,
+                    glare_ratio,
+                    laplacian_var,
+                )
+
     return QualityCheckResult(
         True,
         None,
@@ -125,4 +152,5 @@ def validate_and_preprocess_image(data: bytes, skip_quality_gate: bool = False) 
         glare_ratio,
         laplacian_var,
         image_bgr=resized,
+        warnings=warnings,
     )
