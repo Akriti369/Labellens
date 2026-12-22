@@ -175,4 +175,13 @@ export interface EvaluationAggregate {
     medianMs: number;
     sampleCount: number;
   };
+  syntheticBenchmark?: {
+    generatedAt: string;
+    totalDocuments: number;
+    ocrSuccess: number;
+    fullyCorrectDocuments: number;
+    fieldsPerDocument: number;
+    senderLeakage: number;
+    falsePositives: number;
+  };
 }

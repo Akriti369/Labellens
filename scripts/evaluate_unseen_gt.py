@@ -96,6 +96,24 @@ def main() -> int:
     print(f"Missing-field false positives: {false_positives}")
     for field, (hits, cnt) in field_stats.items():
         print(f"  {field:18s}: {hits}/{cnt}")
+
+    report_path = repo_root / "data" / "evaluation" / "unseen_gt_summary.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(
+        json.dumps(
+            {
+                "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "totalDocuments": total,
+                "ocrSuccess": ocr_ok,
+                "fullyCorrectDocuments": full_doc_ok,
+                "fieldsPerDocument": len(field_stats),
+                "senderLeakage": sender_leakage,
+                "falsePositives": false_positives,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     return 0 if full_doc_ok == total else 1
 
 

@@ -1,0 +1,9 @@
+{
+  "generatedAt": "2026-12-22T12:40:21Z",
+  "totalDocuments": 8,
+  "ocrSuccess": 8,
+  "fullyCorrectDocuments": 8,
+  "fieldsPerDocument": 14,
+  "senderLeakage": 0,
+  "falsePositives": 0
+}

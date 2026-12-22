@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Play, CheckCircle2, XCircle } from "lucide-react";
+import canonicalFixtures from "../../../../data/synthetic/fixtures.json";
 import type { OCRLine, ParsedLabelResult } from "../types";
 
 interface SyntheticCase {
@@ -7,132 +8,51 @@ interface SyntheticCase {
   title: string;
   description: string;
   expectedReceiverPhone: string | null;
+  expectedSenderExcluded: boolean;
   expectedNeedsReview: boolean;
   lines: OCRLine[];
   barcodes: Array<{ value: string }>;
 }
 
-const SYNTHETIC_CASES: SyntheticCase[] = [
-  {
-    id: "page8-from",
-    title: "Only sender has a phone (From:)",
-    description: "Page 8 synthetic repro: Receiver phone missing; From: has Mobile: 9876543210.",
-    expectedReceiverPhone: null,
-    expectedNeedsReview: true,
-    lines: [
-      { text: "To: Example Store", score: 0.99, box: [10, 10, 330, 40] },
-      { text: "12 Sample Road", score: 0.99, box: [10, 55, 330, 85] },
-      { text: "Mumbai 400001", score: 0.99, box: [10, 100, 330, 130] },
-      { text: "From:", score: 0.99, box: [10, 145, 330, 175] },
-      { text: "Demo Sender", score: 0.99, box: [10, 190, 330, 220] },
-      { text: "Mobile: 9876543210", score: 0.99, box: [10, 235, 330, 265] },
-    ],
-    barcodes: [],
-  },
-  {
-    id: "sender-variant",
-    title: "Sender heading variant (Sender: / Return To:)",
-    description: "Sender block uses 'Return To:' heading with a high-confidence mobile.",
-    expectedReceiverPhone: null,
-    expectedNeedsReview: true,
-    lines: [
-      { text: "To: Example Store", score: 0.98, box: [10, 10, 330, 40] },
-      { text: "Mumbai 400001", score: 0.98, box: [10, 55, 330, 85] },
-      { text: "Return To: Central Hub", score: 0.98, box: [10, 110, 330, 140] },
-      { text: "Mobile: 9876543210", score: 0.98, box: [10, 155, 330, 185] },
-    ],
-    barcodes: [],
-  },
-  {
-    id: "both-receiver-above",
-    title: "Both have phones (Receiver above Sender)",
-    description: "Receiver phone is above Sender phone; must not be overwritten by lower line.",
-    expectedReceiverPhone: "9123456789",
-    expectedNeedsReview: false,
-    lines: [
-      { text: "To: Example Store", score: 0.99, box: [10, 10, 330, 40] },
-      { text: "Mumbai 400001", score: 0.99, box: [10, 55, 330, 85] },
-      { text: "Phone: 9123456789", score: 0.99, box: [10, 100, 330, 130] },
-      { text: "From: Demo Sender", score: 0.99, box: [10, 155, 330, 185] },
-      { text: "Mobile: 9876543210", score: 0.99, box: [10, 200, 330, 230] },
-    ],
-    barcodes: [],
-  },
-  {
-    id: "both-sender-above",
-    title: "Both have phones (Sender above Receiver)",
-    description: "Reversed block order: Sender appears above Receiver.",
-    expectedReceiverPhone: "9123456789",
-    expectedNeedsReview: false,
-    lines: [
-      { text: "From: Demo Sender", score: 0.99, box: [10, 10, 330, 40] },
-      { text: "Mobile: 9876543210", score: 0.99, box: [10, 55, 330, 85] },
-      { text: "To: Example Store", score: 0.99, box: [10, 110, 330, 140] },
-      { text: "Mumbai 400001", score: 0.99, box: [10, 155, 330, 185] },
-      { text: "Phone: 9123456789", score: 0.99, box: [10, 200, 330, 230] },
-    ],
-    barcodes: [],
-  },
-  {
-    id: "side-by-side",
-    title: "Side-by-side address blocks",
-    description: "Consignee on left without phone; Sender on right with phone.",
-    expectedReceiverPhone: null,
-    expectedNeedsReview: true,
-    lines: [
-      { text: "Consignee (Ship to)", score: 0.98, box: [10, 20, 260, 45] },
-      { text: "Example Logistics Pvt Ltd", score: 0.98, box: [10, 50, 260, 75] },
-      { text: "Delhi 110077", score: 0.98, box: [10, 80, 260, 105] },
-      { text: "Sender: Demo Hub", score: 0.98, box: [340, 20, 620, 45] },
-      { text: "Contact: +91-7604014592", score: 0.98, box: [340, 50, 620, 75] },
-    ],
-    barcodes: [],
-  },
-  {
-    id: "separate-line",
-    title: "Only receiver has a phone (separate line)",
-    description: "Phone number appears on the line below 'Mobile:'.",
-    expectedReceiverPhone: "9774169401",
-    expectedNeedsReview: false,
-    lines: [
-      { text: "To: North East Traders", score: 0.98, box: [10, 10, 330, 40] },
-      { text: "Imphal 795001", score: 0.98, box: [10, 55, 330, 85] },
-      { text: "Mobile:", score: 0.98, box: [10, 100, 330, 130] },
-      { text: "+91 97741 69401", score: 0.98, box: [10, 145, 330, 175] },
-    ],
-    barcodes: [],
-  },
-  {
-    id: "awb-resembling-mobile",
-    title: "No phone — AWB resembling mobile",
-    description: "10-digit AWB starting with 9 must never be substituted.",
-    expectedReceiverPhone: null,
-    expectedNeedsReview: true,
-    lines: [
-      { text: "To: Example Store", score: 0.99, box: [10, 10, 330, 40] },
-      { text: "Mumbai 400001", score: 0.99, box: [10, 55, 330, 85] },
-      { text: "AWB: 9876543210", score: 0.99, box: [10, 100, 330, 130] },
-    ],
-    barcodes: [{ value: "9876543210" }],
-  },
-  {
-    id: "low-confidence",
-    title: "Low-confidence receiver phone (0.72)",
-    description: "Extracted from receiver block but flagged for manual review.",
-    expectedReceiverPhone: "9876543210",
-    expectedNeedsReview: true,
-    lines: [
-      { text: "To: Example Store", score: 0.97, box: [10, 10, 330, 40] },
-      { text: "Mumbai 400001", score: 0.97, box: [10, 55, 330, 85] },
-      { text: "Mobile: 9876543210", score: 0.72, box: [10, 100, 330, 130] },
-    ],
-    barcodes: [],
-  },
-];
+const SYNTHETIC_CASES = canonicalFixtures as SyntheticCase[];
 
 interface CaseRunResult {
   improved: ParsedLabelResult;
   baseline: ParsedLabelResult;
+}
+
+function evaluateCase(tc: SyntheticCase, run: CaseRunResult) {
+  const { improved } = run;
+  const phoneOk = improved.receiverPhone === tc.expectedReceiverPhone;
+  const ownershipOk = tc.expectedSenderExcluded
+    ? improved.senderPhoneExcluded && improved.receiverPhone === null
+    : tc.expectedReceiverPhone !== null
+    ? improved.receiverOwnershipConfidence >= 0.8
+    : improved.receiverPhone === null;
+  const reviewOk = improved.needsReview === tc.expectedNeedsReview;
+  const passed = phoneOk && ownershipOk && reviewOk;
+
+  const failureReasons: string[] = [];
+  if (!phoneOk) {
+    failureReasons.push(
+      `Phone mismatch: expected ${tc.expectedReceiverPhone ?? "null"}, got ${improved.receiverPhone ?? "null"}`
+    );
+  }
+  if (!ownershipOk) {
+    failureReasons.push(
+      tc.expectedSenderExcluded
+        ? "Ownership mismatch: sender phone was not explicitly excluded"
+        : `Ownership confidence too low (${improved.receiverOwnershipConfidence.toFixed(2)})`
+    );
+  }
+  if (!reviewOk) {
+    const reasons = improved.reviewReasons.length > 0 ? `: ${improved.reviewReasons.join("; ")}` : "";
+    failureReasons.push(
+      `Review flag mismatch: expected ${String(tc.expectedNeedsReview)}, got ${String(improved.needsReview)}${reasons}`
+    );
+  }
+
+  return { phoneOk, ownershipOk, reviewOk, passed, failureReasons };
 }
 
 export function TestLab() {
@@ -164,6 +84,18 @@ export function TestLab() {
     }
   }
 
+  const evaluations = SYNTHETIC_CASES.map((tc) => ({
+    tc,
+    run: results[tc.id],
+    evalResult: results[tc.id] ? evaluateCase(tc, results[tc.id]) : null,
+  }));
+
+  const executedCount = evaluations.filter((e) => e.evalResult).length;
+  const passedCount = evaluations.filter((e) => e.evalResult?.passed).length;
+  const phonePassedCount = evaluations.filter((e) => e.evalResult?.phoneOk).length;
+  const ownershipPassedCount = evaluations.filter((e) => e.evalResult?.ownershipOk).length;
+  const reviewPassedCount = evaluations.filter((e) => e.evalResult?.reviewOk).length;
+
   return (
     <div className="container" style={{ padding: "28px 24px 56px" }}>
       <div
@@ -179,32 +111,47 @@ export function TestLab() {
         <div>
           <h1 style={{ fontSize: 24 }}>Test Lab — Baseline vs. Layout-Aware Parser</h1>
           <p style={{ margin: "4px 0 0", fontSize: 14, color: "var(--text-secondary)" }}>
-            Executes synthetic OCR fixtures against the live TypeScript parser via FastAPI → Bun.
+            Canonical synthetic fixtures executed against the live TypeScript parser.
           </p>
         </div>
         <button className="btn-primary" onClick={runAllCases} disabled={running}>
-          <Play size={15} /> {running ? "Running Suite..." : "Run All Synthetic Cases"}
+          <Play size={15} /> {running ? "Running Suite..." : "Run Canonical Suite"}
         </button>
       </div>
 
-      <div
-        style={{
-          padding: 12,
-          borderRadius: 8,
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          fontSize: 13,
-          color: "var(--text-secondary)",
-          marginBottom: 20,
-        }}
-      >
-        <strong>Note:</strong> The &ldquo;Reproduced Baseline&rdquo; column is a{" "}
-        <strong>locally reproduced approximation</strong> of the documented failure mode (favoring lower mobile
-        numbers without block ownership checks), not the company&apos;s original production implementation.
-      </div>
+      {executedCount > 0 && (
+        <div
+          className="surface-panel"
+          style={{
+            padding: "12px 16px",
+            marginBottom: 16,
+            display: "flex",
+            gap: 20,
+            flexWrap: "wrap",
+            fontSize: 13,
+          }}
+        >
+          <span>
+            <strong>Overall:</strong>{" "}
+            <span className="mono">{passedCount}/{executedCount} passed</span>
+          </span>
+          <span>
+            <strong>Phone Match:</strong>{" "}
+            <span className="mono">{phonePassedCount}/{executedCount}</span>
+          </span>
+          <span>
+            <strong>Ownership:</strong>{" "}
+            <span className="mono">{ownershipPassedCount}/{executedCount}</span>
+          </span>
+          <span>
+            <strong>Review Validation:</strong>{" "}
+            <span className="mono">{reviewPassedCount}/{executedCount}</span>
+          </span>
+        </div>
+      )}
 
       {error && (
-        <div style={{ padding: 12, borderRadius: 8, background: "var(--error-bg)", color: "#991B1B", marginBottom: 16 }}>
+        <div style={{ padding: 12, borderRadius: 8, background: "var(--error-bg)", color: "var(--error)", marginBottom: 16 }}>
           {error}
         </div>
       )}
@@ -213,54 +160,76 @@ export function TestLab() {
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
             <tr style={{ background: "var(--surface-muted)", borderBottom: "1px solid var(--border)", textAlign: "left" }}>
-              <th style={{ padding: "12px 14px" }}>Synthetic Scenario</th>
-              <th style={{ padding: "12px 14px" }}>Expected Phone</th>
+              <th style={{ padding: "12px 14px" }}>Scenario</th>
+              <th style={{ padding: "12px 14px" }}>Expected</th>
               <th style={{ padding: "12px 14px" }}>Reproduced Baseline (Approx.)</th>
               <th style={{ padding: "12px 14px" }}>Improved Parser</th>
+              <th style={{ padding: "12px 14px" }}>Checks</th>
               <th style={{ padding: "12px 14px" }}>Status</th>
             </tr>
           </thead>
           <tbody>
-            {SYNTHETIC_CASES.map((tc) => {
-              const run = results[tc.id];
-              const passed =
-                run &&
-                run.improved.receiverPhone === tc.expectedReceiverPhone &&
-                run.improved.needsReview === tc.expectedNeedsReview;
-
-              return (
-                <tr key={tc.id} style={{ borderBottom: "1px solid var(--border)" }}>
-                  <td style={{ padding: "12px 14px", maxWidth: 320 }}>
-                    <div style={{ fontWeight: 600 }}>{tc.title}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{tc.description}</div>
-                  </td>
-                  <td className="mono" style={{ padding: "12px 14px" }}>
-                    {tc.expectedReceiverPhone ?? "null"}
-                  </td>
-                  <td className="mono" style={{ padding: "12px 14px", color: "var(--warning)" }}>
-                    {run ? `${run.baseline.receiverPhone ?? "null"} (sure=${String(run.baseline.sure)})` : "—"}
-                  </td>
-                  <td className="mono" style={{ padding: "12px 14px", color: "var(--navy-primary)", fontWeight: 600 }}>
-                    {run
-                      ? `${run.improved.receiverPhone ?? "null"} (review=${String(run.improved.needsReview)})`
-                      : "—"}
-                  </td>
-                  <td style={{ padding: "12px 14px" }}>
-                    {!run ? (
-                      <span className="badge badge-neutral">Not run</span>
-                    ) : passed ? (
-                      <span className="badge badge-ok">
-                        <CheckCircle2 size={13} /> PASS
-                      </span>
-                    ) : (
-                      <span className="badge badge-err">
-                        <XCircle size={13} /> FAIL
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {evaluations.map(({ tc, run, evalResult }) => (
+              <tr key={tc.id} style={{ borderBottom: "1px solid var(--border)", verticalAlign: "top" }}>
+                <td style={{ padding: "12px 14px", maxWidth: 280 }}>
+                  <div style={{ fontWeight: 600 }}>{tc.title}</div>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{tc.description}</div>
+                  {evalResult && evalResult.failureReasons.length > 0 && (
+                    <div style={{ marginTop: 6, fontSize: 12, color: "var(--error)" }}>
+                      {evalResult.failureReasons.join(" | ")}
+                    </div>
+                  )}
+                </td>
+                <td className="mono" style={{ padding: "12px 14px", fontSize: 12 }}>
+                  <div>phone: {tc.expectedReceiverPhone ?? "null"}</div>
+                  <div>review: {String(tc.expectedNeedsReview)}</div>
+                </td>
+                <td className="mono" style={{ padding: "12px 14px", fontSize: 12, color: "var(--warning)" }}>
+                  {run ? (
+                    <>
+                      <div>phone: {run.baseline.receiverPhone ?? "null"}</div>
+                      <div>sure: {String(run.baseline.sure)}</div>
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="mono" style={{ padding: "12px 14px", fontSize: 12, color: "var(--navy-primary)" }}>
+                  {run ? (
+                    <>
+                      <div>phone: {run.improved.receiverPhone ?? "null"}</div>
+                      <div>review: {String(run.improved.needsReview)}</div>
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="mono" style={{ padding: "12px 14px", fontSize: 12 }}>
+                  {evalResult ? (
+                    <>
+                      <div>Phone: {evalResult.phoneOk ? "OK" : "FAIL"}</div>
+                      <div>Ownership: {evalResult.ownershipOk ? "OK" : "FAIL"}</div>
+                      <div>Review: {evalResult.reviewOk ? "OK" : "FAIL"}</div>
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td style={{ padding: "12px 14px" }}>
+                  {!evalResult ? (
+                    <span className="badge badge-neutral">Not run</span>
+                  ) : evalResult.passed ? (
+                    <span className="badge badge-ok">
+                      <CheckCircle2 size={13} /> PASS
+                    </span>
+                  ) : (
+                    <span className="badge badge-err">
+                      <XCircle size={13} /> FAIL
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

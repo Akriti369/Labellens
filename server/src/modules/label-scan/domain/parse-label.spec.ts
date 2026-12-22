@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import canonicalFixtures from "../../../../../data/synthetic/fixtures.json";
 import { parseLabelBaseline } from "./baseline-parser";
 import { parseLabel } from "./parse-label";
 import type { OCRLine } from "./types";
@@ -646,4 +647,25 @@ describe("Semantic Validation & Geographic Refinement", () => {
     expect(res.senderPinCode).toBeNull();
     expect(res.awbNumber).toBe("LLTEST000008");
   });
+});
+
+describe("Canonical Test Lab Fixtures", () => {
+  for (const tc of canonicalFixtures as Array<{
+    id: string;
+    title: string;
+    expectedReceiverPhone: string | null;
+    expectedSenderExcluded: boolean;
+    expectedNeedsReview: boolean;
+    lines: OCRLine[];
+    barcodes: Array<{ value: string }>;
+  }>) {
+    test(`${tc.id}: ${tc.title}`, () => {
+      const res = parseLabel(tc.lines, tc.barcodes, []);
+      expect(res.receiverPhone).toBe(tc.expectedReceiverPhone);
+      expect(res.needsReview).toBe(tc.expectedNeedsReview);
+      if (tc.expectedSenderExcluded) {
+        expect(res.senderPhoneExcluded).toBe(true);
+      }
+    });
+  }
 });

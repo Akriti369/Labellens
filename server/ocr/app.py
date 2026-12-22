@@ -272,13 +272,16 @@ def get_evaluation_summary() -> Dict[str, Any]:
     if target_path is None:
         return {
             "available": False,
-            "message": "Batch evaluation has not been run yet. Run scripts/evaluate_dataset.py first.",
+            "message": "Batch evaluation report has not been generated yet.",
         }
     try:
         data = json.loads(target_path.read_text(encoding="utf-8"))
         data["available"] = True
         data.setdefault("source", default_source)
         data.setdefault("sourceLabel", default_label)
+        synthetic_gt_path = EVAL_REFERENCE_PATH.parent / "unseen_gt_summary.json"
+        if synthetic_gt_path.exists():
+            data["syntheticBenchmark"] = json.loads(synthetic_gt_path.read_text(encoding="utf-8"))
         return data
     except (OSError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=500, detail=f"Failed to read evaluation summary: {exc}") from exc
