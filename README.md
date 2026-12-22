@@ -84,9 +84,8 @@ flowchart LR
   OCR --> REC["Selective Cropped-ROI Recovery (gated)"]
   REC --> BRIDGE["Python-to-Bun JSON Bridge (10s timeout, shell=False)"]
   ZX --> BRIDGE
-  BRIDGE --> PARSER["Block-Aware Parser + Semantic Validator + PIN Ref"]
+  BRIDGE --> PARSER["Block-Aware Parser + Semantic Validator + Offline Postal Directory"]
   BRIDGE --> BASE["Reproduced Baseline (baseline-parser.ts)"]
-  PARSER --> AI["Optional Offline AI Hook (disabled by default)"]
   PARSER --> EVAL["scripts/evaluate_dataset.py (80 images)"]
   PARSER --> GT["scripts/evaluate_unseen_gt.py (8 synthetic GT)"]
   PARSER --> TESTS["Bun Regression Suite (35 tests / 196 assertions)"]
@@ -101,41 +100,22 @@ flowchart LR
 - **Orientation & BBox Alignment:** Detects `0°`, `90°`, `180°`, and `270°` orientation via `PP-LCNet_x1_0_doc_ori`, rotates the image upright in OpenCV before barcode decoding, and returns the upright image so bounding boxes align accurately.
 - **Structural Semantic Classification:** Separates branding/document banners (`PACKING LABEL | SAMPLE`, `SYNTHETIC QA LABEL`), payment metadata (`COD: INR ...`, `PREPAID`), hub/routing codes (`HUB: BPL-02`), and disclaimers from person/organization names and addresses without corrupting legitimate words (`Model Road`, `Near Model School`, `Sample Distribution Office`).
 - **Dual-Party Block Segmentation & Ownership:** Extracts receiver and sender fields independently (`receiverName`/`receiverPhones`/`receiverAddress` and `senderName`/`senderPhones`/`senderAddress`) across vertical, reversed, and side-by-side layouts while excluding `buyer`, `courier`, and `tracking` numbers from both parties.
-- **Evidence-Based Geography & PIN Validation:** Reconstructs tilted/fragmented multi-word states (`Madhya Pradesh`, `Uttar Pradesh`, `West Bengal`, `New Delhi`), rejects non-city descriptors (`Pradesh`, `Distribution Office`), and validates against a local Indian PIN reference (`pin-reference.ts`).
-- **Selective OCR Recovery & Optional AI Hook:** Supports targeted cropped-ROI CLAHE/upscale recovery when essential receiver fields are missing or low-confidence (`< 0.72`). Includes an optional offline local-LLM audit hook (`semantic_ai.py`), **disabled by default** (`LABELLENS_ENABLE_AI_VALIDATOR=0`).
+- **Evidence-Based Geography & Offline Postal Directory:** Reconstructs tilted/fragmented multi-word states (`Madhya Pradesh`, `Uttar Pradesh`, `West Bengal`, `New Delhi`), rejects non-city descriptors (`Pradesh`, `Distribution Office`), and validates against an offline GeoNames India postal directory (`data/postal/in_postal_directory.json`, `19,238` PIN codes, CC BY 4.0) without fabricating missing fields.
+- **Selective OCR Recovery:** Supports targeted cropped-ROI CLAHE/upscale recovery when essential receiver fields are missing or low-confidence (`< 0.72`).
 - **Interactive 3-Column Workspace & Test Lab:** Displays Parcel Preview, Receiver Details, and Sender Details side-by-side in a consistent warm-ivory light theme with zoom, rotate, fullscreen, bounding-box toggles, click-to-highlight source regions, shared Shipment Information, Test Lab, and Evaluation Dashboard.
 
 ---
 
 ## Evaluation Results
 
-All metrics below are measured directly from the local test suites, `scripts/evaluate_unseen_gt.py`, and `scripts/evaluate_dataset.py`.
+Measured directly from the local test suites, the 8-image synthetic benchmark, and the 80-image dataset evaluation:
 
-### Automated Regression Suites
+- **Automated Tests:** `44/44` Bun parser tests (`222` assertions), `10/10` Pytest API & quality-gate tests, and `tsc -b && vite build` (`0` errors).
+- **Verified Synthetic Ground Truth (`8` unseen labels, `14` fields each):** `8/8` documents matched all expected receiver, sender, AWB, and reference fields with `0` sender-to-receiver phone leakage and `0` missing-field false positives.
 
-| Suite | Command | Result |
-|---|---|---|
-| **Domain Parser (Bun)** | `bun.cmd test server/src/modules/label-scan/domain` | **35 pass, 0 fail** (`196 expect()` calls, including Page 8, Cases A/B/C, and Samples 05/06/07/08) |
-| **OCR API & Quality (Pytest)** | `server\ocr\.venv\Scripts\python.exe -m pytest server\ocr\test_ocr_api.py` | **10 pass, 0 fail** |
-| **Frontend Build (Vite)** | `cd apps/web && npm.cmd run build` | `tsc -b && vite build` **succeeded (0 errors)** |
+### 80-Image Private Dataset Coverage (`scripts/evaluate_dataset.py`)
 
-### Verified Synthetic Ground-Truth Evaluation (`scripts/evaluate_unseen_gt.py`)
-
-Evaluated against manually verified annotations in `data/synthetic/unseen_ground_truth.json` across all 8 unseen synthetic labels:
-
-| Metric (8 Unseen Synthetic Labels) | Result |
-|---|---|
-| **OCR Processing Success** | **8 / 8** |
-| **Fully Correct Documents (All 14 Fields)** | **8 / 8** |
-| **Receiver Fields (`name`, `phone`, `address`, `pinCode`, `city`, `state`)** | **8 / 8 each** |
-| **Sender Fields (`name`, `phone`, `address`, `pinCode`, `city`, `state`)** | **8 / 8 each** |
-| **Tracking (`awbNumber`, `referenceNumber`)** | **8 / 8 each** |
-| **Sender-to-Receiver Phone Leakage** | **0** |
-| **Missing-Field False Positives** | **0** |
-
-### 80-Image Private Dataset Evaluation (`scripts/evaluate_dataset.py`)
-
-> **Ground-Truth Note:** `data/private/ground_truth/annotations.json` currently has **0 manually verified annotations** (`accuracyAvailable: false`). Therefore, **extraction coverage counts** are reported below rather than verified accuracy.
+> **Ground-Truth Note:** `data/private/ground_truth/annotations.json` currently has `0` manually verified annotations (`accuracyAvailable: false`), so the table below reports **extraction coverage** rather than verified accuracy.
 
 | Metric (80 Local Dataset Images) | Reproduced Baseline (Approx.) | LabelLens Improved Parser |
 |---|---|---|
@@ -146,7 +126,6 @@ Evaluated against manually verified annotations in `data/synthetic/unseen_ground
 | **Receiver Name / Address / PIN Extracted** | — | **78 / 77 / 69** |
 | **Sender Name / Phone / Address / PIN Extracted** | — | **20 / 9 / 15 / 7** (`0` cross-block assignments) |
 | **Sender Flagged for Manual Review** | — | **76** (`95.0%` review rate) |
-| **Verified Ground-Truth Accuracy** | `N/A` (`0` verified) | `N/A` (`0` verified) |
 | **Processing Time (CPU)** | Fresh OCR: Avg `4189.63 ms` / Median `4005.11 ms` | Cached replay: Avg `194.81 ms` / Median `167.00 ms` |
 
 ---
@@ -226,9 +205,9 @@ labellens/
 │   │   ├── types.ts                  # OCRLine, ParsedLabelResult, FieldConfidenceMap, diagnostics
 │   │   ├── parse-label.ts            # Layout-aware dual-party parser (parseLabel)
 │   │   ├── semantic-validator.ts     # Contact caption & shipment metadata classification
-│   │   ├── pin-reference.ts          # Optional local Indian PIN-code reference validator
+│   │   ├── pin-reference.ts          # Offline GeoNames Indian postal directory validator
 │   │   ├── baseline-parser.ts        # Locally reproduced faulty baseline approximation
-│   │   ├── parse-label.spec.ts       # 35 Bun regression & Page 8 acceptance tests
+│   │   ├── parse-label.spec.ts       # 44 Bun regression & canonical Test Lab tests
 │   │   └── cli-parse.ts              # Stdin/stdout JSON bridge
 │   └── ocr/
 │       ├── app.py                    # FastAPI routes (/api/health, /api/scan, /api/test-lab/run, /api/evaluation)
@@ -236,13 +215,13 @@ labellens/
 │       ├── quality.py                # Format, size, brightness, glare & blur validation
 │       ├── cache.py                  # Private SHA-256 + config-keyed OCR cache
 │       ├── parser_bridge.py          # Timeout-guarded Python-to-Bun subprocess bridge
-│       ├── semantic_ai.py            # Optional offline AI validator (disabled by default)
 │       └── test_ocr_api.py           # 10 pytest tests
 ├── scripts/
 │   ├── download_models.py            # Pre-download PaddleOCR models
 │   ├── evaluate_dataset.py           # 80-image batch evaluator & anonymized summary generator
 │   └── evaluate_unseen_gt.py         # 8-image verified synthetic ground-truth evaluator
 ├── data/
+│   ├── postal/in_postal_directory.json # Offline Indian postal directory (19,238 PINs, GeoNames CC BY 4.0)
 │   ├── evaluation/baseline_summary.json  # Sanitized aggregate reference metrics
 │   ├── synthetic/
 │   │   ├── fixtures.json             # Safe synthetic test fixtures
@@ -268,9 +247,8 @@ For the full root-cause write-up, see [docs/ROOT_CAUSE_ANALYSIS.md](docs/ROOT_CA
 
 - **Privacy & Data Handling:** All processing runs locally on CPU. Customer images (`data/private/dataset/`), OCR caches (`data/private/ocr_cache/`), ground-truth annotations (`data/private/ground_truth/`), and per-image evaluation files (`data/private/evaluation/`) are excluded from Git via `.gitignore`. The `/api/evaluation` endpoint serves only anonymized aggregate counts.
 - **Known Limitations:**
-  - The built-in `pin-reference.ts` covers a small set of major Indian PIN codes; unknown PINs remain marked `cityStateVerified: false` until backed by a full India Post postal directory.
   - Private 80-image dataset ground-truth annotations remain `0` (`accuracyAvailable: false`), so private dataset figures reflect extraction coverage and `0` observed cross-block assignments rather than verified accuracy.
-  - The optional offline AI validator (`semantic_ai.py`) is disabled by default (`LABELLENS_ENABLE_AI_VALIDATOR=0`); all reported results use deterministic layout/semantic parsing on CPU.
+  - Multi-state (`32`) and multi-locality Indian PIN codes remain flagged for manual review when printed city/state evidence is missing or ambiguous, rather than fabricating values from the postal directory.
 - **Future Improvements:**
   - Integrate an authorized full India Post PIN-master lookup for city/state verification.
   - Complete manual ground-truth verification across all 80 private dataset images to compute exact precision/recall and sender-leakage rates.

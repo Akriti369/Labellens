@@ -669,3 +669,37 @@ describe("Canonical Test Lab Fixtures", () => {
     });
   }
 });
+
+describe("Offline Indian Postal Directory Validation", () => {
+  test("verifies city/state against full offline postal directory without fabrication", () => {
+    const verifiedRes = parseLabel(
+      [
+        { text: "To: Surat Demo Traders", score: 0.99, box: [10, 10, 320, 35] },
+        { text: "Unit 12, Ring Road", score: 0.99, box: [10, 45, 320, 70] },
+        { text: "Surat, Gujarat 395003", score: 0.99, box: [10, 80, 320, 105] },
+        { text: "Mob: 9811112222", score: 0.99, box: [10, 115, 320, 140] },
+      ],
+      [],
+      []
+    );
+    expect(verifiedRes.cityStateVerified).toBe(true);
+    expect(verifiedRes.needsReview).toBe(false);
+
+    // Multi-locality PIN 721301 without printed city/state must NOT fabricate values
+    const missingGeoRes = parseLabel(
+      [
+        { text: "To: Kharagpur Demo Unit", score: 0.99, box: [10, 10, 320, 35] },
+        { text: "Plot 4, Industrial Park", score: 0.99, box: [10, 45, 320, 70] },
+        { text: "PIN: 721301", score: 0.99, box: [10, 80, 320, 105] },
+        { text: "Mob: 9811112222", score: 0.99, box: [10, 115, 320, 140] },
+      ],
+      [],
+      []
+    );
+    expect(missingGeoRes.pinCode).toBe("721301");
+    expect(missingGeoRes.city).toBeNull();
+    expect(missingGeoRes.state).toBeNull();
+    expect(missingGeoRes.cityStateVerified).toBe(false);
+    expect(missingGeoRes.needsReview).toBe(true);
+  });
+});

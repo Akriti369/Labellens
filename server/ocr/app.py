@@ -19,7 +19,6 @@ from cache import compute_cache_key, load_cached_ocr, save_cached_ocr
 from parser_bridge import ParserBridgeError, check_bun_available, run_ts_parser
 from pipeline import ocr_engine, rotate_image_upright
 from quality import MAX_FILE_BYTES, validate_and_preprocess_image
-from semantic_ai import validate_unresolved_with_local_ai
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 EVAL_AGGREGATE_PATH = ROOT_DIR / "data" / "private" / "evaluation" / "summary_aggregate.json"
@@ -211,12 +210,6 @@ async def scan_label(
             else:
                 recovery_info["used"] = False
 
-    ai_validation = await asyncio.to_thread(
-        validate_unresolved_with_local_ai,
-        ocr_output["lines"],
-        parsed_both["improved"],
-    )
-
     total_ms = round((time.perf_counter() - total_start) * 1000.0, 2)
 
     return {
@@ -234,7 +227,6 @@ async def scan_label(
         "parsed": parsed_both["improved"],
         "baseline": parsed_both["baseline"],
         "recovery": recovery_info,
-        "aiValidation": ai_validation,
         "processingTimeMs": total_ms,
     }
 
