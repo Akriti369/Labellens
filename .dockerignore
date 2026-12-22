@@ -1,0 +1,12 @@
+.git
+.venv
+node_modules
+apps/web/node_modules
+apps/web/dist
+data/private
+.paddlex
+.paddleocr
+tmp
+uploads
+*.log
+__pycache__
