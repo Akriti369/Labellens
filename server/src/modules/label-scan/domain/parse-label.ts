@@ -13,25 +13,30 @@ import type {
 import { validateLocationWithPinReference } from "./pin-reference";
 import {
   classifyMetadataLine,
+  extractInlineCaptionedFields,
   isInvalidCityCandidate,
+  LEGACY_STATE_MAP,
+  NON_INDIAN_INTL_PHONE_RE,
+  STATE_ABBR_MAP,
   STATE_PREFIX_CONTINUATIONS,
   stripContactCaptions,
+  TOLL_FREE_RE,
 } from "./semantic-validator";
 
 const RECEIVER_HEADING_RE =
-  /^\s*(?:to|ship\s*to|consignee(?:\s*\(\s*ship\s*to\s*\))?|receiver|recipient|deliver\s*to)\b\s*[:,-]?\s*(.*)$/i;
+  /^\s*(?:to|ship\s*to|shipping\s*(?:to|address)|shiping\s*(?:to|address)|consignee(?:\s*\(\s*ship\s*to\s*\))?|consigne|rec(?:ei|ie)ver|recevier|rec[ei]pient|deliver\s*to|deliv[ae]ry\s*address|drop[\s\-]*off\s*address|drop[\s\-]*off(?=\s*[:,-]|$)|destination\s*address)(?:\s*\/\s*(?:ship\s*to|shipping\s*address|delivery\s*address|drop[\s\-]*off(?:\s*address)?))?\b\s*[:,-]?\s*(.*)$/i;
 
 const PURE_RECEIVER_ANCHOR_RE =
-  /^(?:to|ship\s*to|consignee(?:\s*\(\s*ship\s*to\s*\))?|receiver|recipient|deliver\s*to)\s*[:,-]*$/i;
+  /^(?:to|ship\s*to|shipping\s*(?:to|address)|shiping\s*(?:to|address)|consignee(?:\s*\(\s*ship\s*to\s*\))?|consigne|rec(?:ei|ie)ver|recevier|rec[ei]pient|deliver\s*to|deliv[ae]ry\s*address|drop[\s\-]*off(?:\s*address)?|destination\s*address)(?:\s*\/\s*(?:ship\s*to|shipping\s*address|delivery\s*address|drop[\s\-]*off(?:\s*address)?))?\s*[:,-]*$/i;
 
 const SENDER_HEADING_RE =
-  /^\s*(?:from|sender|shipper|return\s*to|dispatch\s*address|shipped\s*from|return\s*address|pickup\s*address|origin\s*address)\b\s*[:,-]?\s*(.*)$/i;
+  /^\s*(?:from|send[ae]r|shipp?[ae]r|return\s*to|dispatch\s*address|shipped\s*(?:from|by)|return\s*address|pick[\s\-]*up\s*address|pick[\s\-]*up(?=\s*[:,-]|$)|origin\s*address|seller\s*address|seller(?=\s*[:,-]|$)|sold\s*by)\b\s*[:,-]?\s*(.*)$/i;
 
 const PURE_SENDER_ANCHOR_RE =
-  /^(?:from|sender|shipper|return\s*to|dispatch\s*address|shipped\s*from|return\s*address|pickup\s*address|origin\s*address)\s*[:,-]*$/i;
+  /^(?:from|send[ae]r|shipp?[ae]r|return\s*to|dispatch\s*address|shipped\s*(?:from|by)|return\s*address|pick[\s\-]*up(?:\s*address)?|origin\s*address|seller(?:\s*address)?|sold\s*by)\s*[:,-]*$/i;
 
 const BUYER_HEADING_RE =
-  /^\s*(?:buyer(?:\s*\(\s*bill\s*to\s*\))?|bill\s*to|sold\s*by)\b\s*[:,-]?\s*(.*)$/i;
+  /^\s*(?:buyer(?:\s*\(\s*bill\s*to\s*\))?|bill\s*to|billing\s*address)\b\s*[:,-]?\s*(.*)$/i;
 
 const COURIER_NOISE_RE =
   /\b(?:tirupati|shree\s*maruti|delhivery|bluedart|dtdc|ecom\s*express|xpressbees|shadowfax|kolkata\s*tollygunge\s*hub|narendrapur|gstin|fssai|msme|hsn\/sac|description\s*of\s*goods|terms\s*of\s*delivery|tax\s*invoice|delivery\s*note|original\s*for\s*consignee|mode\s*\/?\s*terms\s*of\s*payment|buyer'?s?\s*order\s*no|dispatched\s*through)\b/i;
@@ -136,8 +141,18 @@ function isLongNumericRunAtMatch(text: string, matchStart: number, matchEnd: num
   return /\d/.test(before) || /\d/.test(after);
 }
 
+function maskUnsupportedPhones(text: string): string {
+  let masked = text.replace(NON_INDIAN_INTL_PHONE_RE, (full, phonePart: string) =>
+    full.replace(phonePart, " ".repeat(phonePart.length))
+  );
+  NON_INDIAN_INTL_PHONE_RE.lastIndex = 0;
+  masked = masked.replace(TOLL_FREE_RE, (m) => " ".repeat(m.length));
+  TOLL_FREE_RE.lastIndex = 0;
+  return masked;
+}
+
 function extractMobilesFromLine(line: OCRLine, barcodeSet: Set<string>): Array<{ raw: string; normalized: string }> {
-  const repaired = repairNumericLookalikes(line.text);
+  const repaired = maskUnsupportedPhones(repairNumericLookalikes(line.text));
   const results: Array<{ raw: string; normalized: string }> = [];
   MOBILE_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -371,9 +386,11 @@ function attachAdjacentUnknownBlocks(
     let bestTarget: AddressBlock | null = null;
     let bestDist = Infinity;
     for (const tb of targetBlocks) {
-      // Never pull unknown lines that sit strictly above an explicit party heading
+      // Never pull unknown lines that sit strictly above an explicit party heading,
+      // EXCEPT a standalone destination PIN / State-PIN line directly above the receiver block.
       const headingTop = tb.lines[0]?.box[1] ?? tb.box[1];
-      if (tb.heading && unk.box[3] <= headingTop + avgH * 0.25) continue;
+      const isPinLineAboveReceiver = targetRole === "receiver" && PIN_RE.test(joined) && unk.lines.length <= 2;
+      if (tb.heading && unk.box[3] <= headingTop + avgH * 0.25 && !isPinLineAboveReceiver) continue;
       const d = boxDistance(tb.box, unk.box);
       if (d < bestDist) {
         bestDist = d;
@@ -606,20 +623,37 @@ function salvageFromLines(
 
 function cleanAddressLine(text: string): string {
   let cleaned = repairNumericLookalikes(text);
+  cleaned = cleaned.replace(NON_INDIAN_INTL_PHONE_RE, " ");
+  NON_INDIAN_INTL_PHONE_RE.lastIndex = 0;
+  cleaned = cleaned.replace(TOLL_FREE_RE, " ");
+  TOLL_FREE_RE.lastIndex = 0;
   cleaned = cleaned.replace(MOBILE_RE, " ");
   MOBILE_RE.lastIndex = 0;
   cleaned = cleaned.replace(LANDLINE_RE, " ");
   LANDLINE_RE.lastIndex = 0;
   cleaned = stripContactCaptions(cleaned);
-  cleaned = cleaned.replace(/\b(?:pin(?:\s*code)?|pincode)\b\s*[:.\-]*\s*[1-9]\d{5}/gi, " ");
+  cleaned = cleaned.replace(/\b(?:pin(?:\s*code)?|pincode)\b\s*[:.\-—–]*\s*(?:[1-9]\d{5})?/gi, " ");
   cleaned = cleaned.replace(PIN_RE, " ");
-  cleaned = cleaned.replace(/\bstate\s*name\s*[:.\-]*/gi, " ");
-  cleaned = cleaned.replace(/\bcode\s*[:.\-]?\s*\d{1,2}\b/gi, " ");
+  cleaned = cleaned.replace(/\bstate\s*name\s*[:.\-—–]*/gi, " ");
+  cleaned = cleaned.replace(/\bcode\s*[:.\-—–]?\s*\d{1,2}\b/gi, " ");
+  cleaned = cleaned.replace(/^\s*(?:address|addr|landmark)\s*[:.\-—–]+\s*/i, "");
+  cleaned = cleaned.replace(/\(\s*\)|\[\s*\]/g, " ");
   // Remove leftover punctuation/separators after stripping numbers
   cleaned = cleaned.replace(/[\/;|]+/g, " ");
   cleaned = cleaned.replace(/\s{2,}/g, " ");
-  cleaned = cleaned.replace(/^[,\-:\s]+|[,\-:\s]+$/g, "").trim();
+  cleaned = cleaned.replace(/^[,\-—–:\s]+|[,\-—–:\s]+$/g, "").trim();
   return cleaned;
+}
+
+function normalizeStateName(rawState: string | null): string | null {
+  if (!rawState) return null;
+  const trimmed = rawState.trim();
+  const lower = trimmed.toLowerCase();
+  if (LEGACY_STATE_MAP[lower]) return LEGACY_STATE_MAP[lower];
+  const abbr = STATE_ABBR_MAP[trimmed.toUpperCase()];
+  if (abbr) return abbr;
+  const matched = INDIAN_STATES.find((s) => s.toLowerCase() === lower);
+  return matched ?? null;
 }
 
 function extractPartyDetails(targetLines: OCRLine[]): {
@@ -703,6 +737,38 @@ function extractPartyDetails(targetLines: OCRLine[]): {
     // Exclude unrelated invoice, payment, hub, weight, date, and sample/disclaimer metadata
     if (INVOICE_METADATA_LINE_RE.test(text) || classifyMetadataLine(text).isMetadata) continue;
 
+    // Priority 1: Explicit inline field captions (NAME, CITY, STATE, PIN, LANDMARK)
+    const captioned = extractInlineCaptionedFields(text);
+    if (captioned.name && /[A-Za-z]{2,}/.test(captioned.name)) {
+      name = captioned.name;
+      nameScore = rawLine.score;
+      nameBoxes.push(rawLine.box);
+      text = captioned.cleanedRemainder;
+      if (!text) continue;
+    }
+    if (captioned.pinCode && !pinCode) {
+      pinCode = captioned.pinCode;
+      pinScore = rawLine.score;
+      pinBox = rawLine.box;
+    }
+    if (captioned.state && !state) {
+      const normSt = normalizeStateName(captioned.state);
+      if (normSt) {
+        state = normSt;
+        stateScore = rawLine.score;
+        stateBox = rawLine.box;
+      }
+    }
+    if (captioned.city && !city && !isInvalidCityCandidate(captioned.city, INDIAN_STATES)) {
+      city = captioned.city;
+      cityScore = rawLine.score;
+      cityBox = rawLine.box;
+    }
+    if (captioned.cleanedRemainder !== text.trim()) {
+      text = captioned.cleanedRemainder;
+      if (!text) continue;
+    }
+
     // Country check (India must never be returned as state)
     if (/\bindia\b/i.test(text) && !country) {
       country = "India";
@@ -710,7 +776,7 @@ function extractPartyDetails(targetLines: OCRLine[]): {
       countryBox = rawLine.box;
     }
 
-    // State check: only complete Indian state names (never single-char tokens like "M")
+    // State check: complete Indian state names + legacy names (Orissa -> Odisha)
     if (!state) {
       const lower = text.toLowerCase();
       const foundState = INDIAN_STATES.find((s) =>
@@ -720,6 +786,15 @@ function extractPartyDetails(targetLines: OCRLine[]): {
         state = foundState;
         stateScore = rawLine.score;
         stateBox = rawLine.box;
+      } else {
+        const legacyKey = Object.keys(LEGACY_STATE_MAP).find((k) =>
+          new RegExp(`\\b${k}\\b`).test(lower)
+        );
+        if (legacyKey) {
+          state = LEGACY_STATE_MAP[legacyKey];
+          stateScore = rawLine.score;
+          stateBox = rawLine.box;
+        }
       }
     }
 
@@ -732,8 +807,8 @@ function extractPartyDetails(targetLines: OCRLine[]): {
 
       const beforePin = text
         .slice(0, pinMatch.index)
-        .replace(/\b(?:pin(?:\s*code)?|pincode)\b\s*[:.\-]*\s*$/i, "")
-        .replace(/[,-\s]+$/, "")
+        .replace(/\b(?:pin(?:\s*code)?|pincode)\b\s*[:.\-—–]*\s*$/i, "")
+        .replace(/[:,\-—–\s]+$/, "")
         .trim();
       const afterPin = text
         .slice(pinMatch.index + pinMatch[0].length)
@@ -751,7 +826,15 @@ function extractPartyDetails(targetLines: OCRLine[]): {
           );
         if (parts.length > 0) {
           const candidate = parts[parts.length - 1];
-          const isState = INDIAN_STATES.some((s) => s.toLowerCase() === candidate.toLowerCase());
+          const abbrState = STATE_ABBR_MAP[candidate.toUpperCase()];
+          const isState =
+            INDIAN_STATES.some((s) => s.toLowerCase() === candidate.toLowerCase()) ||
+            Boolean(abbrState);
+          if (abbrState && !state) {
+            state = abbrState;
+            stateScore = rawLine.score;
+            stateBox = rawLine.box;
+          }
           if (!isState) {
             // Also check if candidate ends with a multiword state without comma (e.g. "Indore Madhya Pradesh")
             const matchedEndState = INDIAN_STATES.find((s) =>
@@ -814,8 +897,23 @@ function extractPartyDetails(targetLines: OCRLine[]): {
     const strippedContact = cleanAddressLine(text);
     if (!strippedContact) continue;
 
-    // Name extraction (skip branding headers) + multiline company name continuation
-    if (!name && rawLine.score >= 0.6 && !BRANDING_HEADER_RE.test(strippedContact)) {
+    // Name extraction (never select address lines, routing codes, or branding headers as name)
+    const looksLikeAddressLine =
+      ADDRESS_EVIDENCE_RE.test(strippedContact) && !COMPANY_SUFFIX_RE.test(strippedContact);
+    const looksLikeShortCode = /^[A-Z0-9.\-]{1,5}$/.test(strippedContact);
+    const isStateOnly =
+      INDIAN_STATES.some((s) => s.toLowerCase() === strippedContact.toLowerCase()) ||
+      Boolean(LEGACY_STATE_MAP[strippedContact.toLowerCase()]);
+    if (
+      !name &&
+      rawLine.score >= 0.6 &&
+      !PIN_RE.test(text) &&
+      !BRANDING_HEADER_RE.test(strippedContact) &&
+      !looksLikeAddressLine &&
+      !looksLikeShortCode &&
+      !isStateOnly &&
+      /[A-Za-z]{2,}/.test(strippedContact)
+    ) {
       name = strippedContact;
       nameScore = rawLine.score;
       nameBoxes.push(rawLine.box);
@@ -833,6 +931,11 @@ function extractPartyDetails(targetLines: OCRLine[]): {
       name = `${name} ${strippedContact}`.replace(/\s+/g, " ").trim();
       nameScore = Math.min(nameScore, rawLine.score);
       nameBoxes.push(rawLine.box);
+      continue;
+    }
+
+    // Deduplicate extracted name from address lines
+    if (name && strippedContact.toLowerCase() === name.toLowerCase()) {
       continue;
     }
 
@@ -1053,6 +1156,27 @@ export function parseLabel(
     (t) => t.blockRole === "sender" && t.decision === "excluded"
   );
 
+  // Detect unsupported non-Indian international numbers without assigning them
+  let unsupportedIntlDetected = false;
+  for (const line of validLines) {
+    NON_INDIAN_INTL_PHONE_RE.lastIndex = 0;
+    let intlMatch: RegExpExecArray | null;
+    while ((intlMatch = NON_INDIAN_INTL_PHONE_RE.exec(line.text)) !== null) {
+      unsupportedIntlDetected = true;
+      const blkRole = lineToBlock.get(line)?.role ?? "unknown";
+      trace.push({
+        raw: intlMatch[1],
+        normalized: intlMatch[1].replace(/\s+/g, ""),
+        lineText: line.text,
+        ocrScore: line.score,
+        blockRole: blkRole,
+        decision: "excluded",
+        reason: "Unsupported international phone format (only Indian +91/STD numbers supported)",
+      });
+    }
+    NON_INDIAN_INTL_PHONE_RE.lastIndex = 0;
+  }
+
   const targetLines =
     receiverBlocks.length > 0 ? receiverBlocks.flatMap((b) => b.lines) : [];
   const details = extractPartyDetails(targetLines);
@@ -1062,6 +1186,9 @@ export function parseLabel(
   const awbRef = extractAwbAndReference(validLines, barcodes);
 
   const reviewReasons: string[] = [];
+  if (unsupportedIntlDetected) {
+    reviewReasons.push("Unsupported international phone format detected — manual review required");
+  }
   if (!receiverPhone) {
     if (senderExcludedEntry) {
       reviewReasons.push("Receiver phone missing — sender phone excluded");
@@ -1111,15 +1238,22 @@ export function parseLabel(
     reviewReasons.push("Receiver address appears incomplete — verify");
   }
 
+  // Separate semantic extraction confidence from raw OCR recognition confidence
+  const semanticPartyFactor = inferredUnlabelled ? 0.72 : 0.90;
+  const semanticGeoFactor = receiverPinValidation.verified ? 1.0 : 0.80;
+
+  const calibratedNameConf = details.name
+    ? Number((details.confidences.name * semanticPartyFactor).toFixed(3))
+    : 0;
   const calibratedAddressConf = truncatedAddress
     ? Math.min(details.confidences.address, 0.55)
-    : details.confidences.address;
+    : Number((details.confidences.address * semanticPartyFactor).toFixed(3));
   const calibratedCityConf = receiverPinValidation.conflict
     ? Math.min(details.confidences.city, 0.55)
-    : details.confidences.city;
+    : Number((details.confidences.city * semanticGeoFactor).toFixed(3));
   const calibratedStateConf = receiverPinValidation.conflict
     ? Math.min(details.confidences.state, 0.55)
-    : details.confidences.state;
+    : Number((details.confidences.state * semanticGeoFactor).toFixed(3));
 
   const essentialPresent = [details.name, receiverPhone, details.address, details.pinCode].filter(Boolean).length;
   const extractionCompleteness = Number((essentialPresent / 4).toFixed(2));
@@ -1128,9 +1262,9 @@ export function parseLabel(
   const needsReview = !sure || reviewReasons.length > 0;
 
   const fieldConfidence: FieldConfidenceMap = {
-    name: details.confidences.name,
-    phone: receiverPhone ? Number(primaryScore.toFixed(3)) : 0,
-    landline: receiverLandline ? Number(receiverLandline.score.toFixed(3)) : 0,
+    name: calibratedNameConf,
+    phone: receiverPhone ? Number((primaryScore * receiverOwnershipConfidence).toFixed(3)) : 0,
+    landline: receiverLandline ? Number((receiverLandline.score * semanticPartyFactor).toFixed(3)) : 0,
     address: calibratedAddressConf,
     pinCode: details.confidences.pinCode,
     city: calibratedCityConf,

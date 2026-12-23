@@ -10,6 +10,7 @@ import {
   EyeOff,
   Maximize2,
   Minimize2,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { BlockRole, FieldBoxKey, ScanResponse } from "../types";
+import { buildDiagnosticExport } from "../utils/diagnosticExport";
 import { PartyDetails, type PartyFormValues } from "./PartyDetails";
 
 const EMPTY_PARTY: PartyFormValues = {
@@ -47,6 +49,7 @@ export function ScannerWorkspace() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeField, setActiveField] = useState<{ party: "receiver" | "sender"; key: FieldBoxKey } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedDiag, setCopiedDiag] = useState(false);
 
   const [receiverValues, setReceiverValues] = useState<PartyFormValues>(EMPTY_PARTY);
   const [senderValues, setSenderValues] = useState<PartyFormValues>(EMPTY_PARTY);
@@ -54,8 +57,18 @@ export function ScannerWorkspace() {
   const [formRef, setFormRef] = useState("");
   const [showDiagnostics, setShowDiagnostics] = useState(false);
 
-  async function processFile(file: File, rotOverride?: number) {
+  function clearExtractedState() {
+    setScanData(null);
+    setActiveField(null);
+    setReceiverValues(EMPTY_PARTY);
+    setSenderValues(EMPTY_PARTY);
+    setFormAwb("");
+    setFormRef("");
+  }
+
+  async function processFile(file: File, rotOverride?: number, bypassCache?: boolean) {
     setErrorMsg(null);
+    clearExtractedState();
     setLoading(true);
     setSelectedFile(file);
     setFileName(file.name);
@@ -68,16 +81,29 @@ export function ScannerWorkspace() {
       if (rotOverride && rotOverride !== 0) {
         params.set("rotation_override", String(rotOverride));
       }
+      if (bypassCache) {
+        params.set("bypass_cache", "true");
+      }
       const url = params.toString() ? `/api/scan?${params.toString()}` : "/api/scan";
       const resp = await fetch(url, { method: "POST", body: fd });
-      const body = await resp.json();
+      const contentType = resp.headers.get("content-type") || "";
+      const isJson = contentType.includes("application/json");
+      const body = isJson ? await resp.json() : null;
 
       if (!resp.ok) {
+        const fallbackText = !isJson ? (await resp.text()).slice(0, 200) : "";
         const msg =
           body?.detail?.message ||
-          (typeof body?.detail === "string" ? body.detail : "Scan failed.");
+          (typeof body?.detail === "string" ? body.detail : "") ||
+          fallbackText ||
+          `Scan failed (HTTP ${resp.status}).`;
+        clearExtractedState();
         setErrorMsg(msg);
-        setScanData(null);
+        return;
+      }
+      if (!isJson || !body) {
+        clearExtractedState();
+        setErrorMsg("OCR backend returned an unexpected non-JSON response.");
         return;
       }
 
@@ -107,10 +133,11 @@ export function ScannerWorkspace() {
       setFormAwb(data.parsed.awbNumber ?? "");
       setFormRef(data.parsed.referenceNumber ?? "");
     } catch (err) {
+      clearExtractedState();
       setErrorMsg(
         err instanceof Error
-          ? `Could not reach OCR backend: ${err.message}`
-          : "Could not reach OCR backend."
+          ? `Scan request failed: ${err.message}`
+          : "Scan request failed."
       );
     } finally {
       setLoading(false);
@@ -153,9 +180,16 @@ export function ScannerWorkspace() {
 
   function handleCopyJson() {
     if (!scanData) return;
-    navigator.clipboard.writeText(JSON.stringify(scanData, null, 2));
+    navigator.clipboard.writeText(JSON.stringify(buildDiagnosticExport(scanData), null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  }
+
+  function handleCopyDiagnostics() {
+    if (!scanData) return;
+    navigator.clipboard.writeText(JSON.stringify(buildDiagnosticExport(scanData), null, 2));
+    setCopiedDiag(true);
+    setTimeout(() => setCopiedDiag(false), 1800);
   }
 
   function boxRoleColor(role: BlockRole): string {
@@ -234,11 +268,27 @@ export function ScannerWorkspace() {
           >
             <Camera size={14} /> Take Photo
           </button>
-          {scanData && (
-            <button type="button" className="btn-secondary" onClick={handleCopyJson}>
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              {copied ? "Copied JSON" : "Copy JSON"}
+          {selectedFile && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={loading}
+              onClick={() => processFile(selectedFile, rotationOverride, true)}
+            >
+              <RefreshCw size={14} /> Force Rescan
             </button>
+          )}
+          {scanData && (
+            <>
+              <button type="button" className="btn-secondary" onClick={handleCopyJson}>
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? "Copied JSON" : "Copy JSON"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={handleCopyDiagnostics}>
+                {copiedDiag ? <Check size={14} /> : <Copy size={14} />}
+                {copiedDiag ? "Copied Diagnostics" : "Copy Diagnostics"}
+              </button>
+            </>
           )}
           <button type="button" className="btn-secondary" onClick={handleReset}>
             <RotateCcw size={14} /> Reset Scan
@@ -692,22 +742,35 @@ export function ScannerWorkspace() {
               </div>
 
               <div>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-                  Raw OCR Lines &amp; Upright Bounding Boxes ({scanData.ocr.width}×{scanData.ocr.height})
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: 6,
+                  }}
+                >
+                  <span style={{ fontSize: 12, fontWeight: 600 }}>
+                    Compact Diagnostic Export (Base64 excluded, {scanData.ocr.width}×{scanData.ocr.height})
+                  </span>
+                  <button type="button" className="btn-secondary" onClick={handleCopyDiagnostics}>
+                    {copiedDiag ? <Check size={13} /> : <Copy size={13} />}
+                    {copiedDiag ? "Copied" : "Copy Diagnostics"}
+                  </button>
                 </div>
                 <pre
                   className="mono"
                   style={{
                     fontSize: 11,
                     margin: 0,
-                    maxHeight: 220,
+                    maxHeight: 260,
                     overflow: "auto",
                     background: "var(--surface-muted)",
                     padding: 10,
                     borderRadius: 6,
                   }}
                 >
-                  {JSON.stringify(scanData.ocr.lines, null, 2)}
+                  {JSON.stringify(buildDiagnosticExport(scanData), null, 2)}
                 </pre>
               </div>
             </div>

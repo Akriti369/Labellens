@@ -703,3 +703,116 @@ describe("Offline Indian Postal Directory Validation", () => {
     expect(missingGeoRes.needsReview).toBe(true);
   });
 });
+
+describe("Generalization: Headings, Same-Line Name+Phone, Tables & International Phones", () => {
+  test("supports Reciever typo, Dropoff/Pickup, Seller, and Delivery Address headings", () => {
+    const lines: OCRLine[] = [
+      { text: "Pickup Address:", score: 0.98, box: [10, 10, 320, 35] },
+      { text: "Seller Hub Logistics", score: 0.98, box: [10, 45, 320, 70] },
+      { text: "Plot 9, Industrial Area, Jaipur, Rajasthan 302001", score: 0.98, box: [10, 80, 420, 105] },
+      { text: "Contact: 9829011111", score: 0.98, box: [10, 115, 320, 140] },
+      { text: "Reciever / Dropoff Address:", score: 0.98, box: [10, 180, 320, 205] },
+      { text: "Meera Nair", score: 0.98, box: [10, 215, 320, 240] },
+      { text: "Flat 5, Green Park, Kochi, Kerala 682001", score: 0.98, box: [10, 250, 420, 275] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.senderName).toBe("Seller Hub Logistics");
+    expect(res.senderPhone).toBe("9829011111");
+    expect(res.receiverName).toBe("Meera Nair");
+    expect(res.receiverPhone).toBeNull();
+    expect(res.senderPhoneExcluded).toBe(true);
+    expect(res.pinCode).toBe("682001");
+  });
+
+  test("separates name and phone on the same line without losing name", () => {
+    const lines: OCRLine[] = [
+      { text: "Delivery Address:", score: 0.99, box: [10, 10, 320, 35] },
+      { text: "Rahul Sharma (9876543210)", score: 0.99, box: [10, 45, 360, 70] },
+      { text: "14 MG Road, Bengaluru, Karnataka 560001", score: 0.99, box: [10, 80, 420, 105] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Rahul Sharma");
+    expect(res.receiverPhone).toBe("9876543210");
+    expect(res.cityStateVerified).toBe(true);
+  });
+
+  test("excludes product tables, prices, schedules, weights, and routing codes from names/addresses", () => {
+    const lines: OCRLine[] = [
+      { text: "Shipping Address:", score: 0.99, box: [10, 10, 320, 35] },
+      { text: "Ananya Verma M: 9811122233", score: 0.99, box: [10, 45, 360, 70] },
+      { text: "House 8, Sector 15, Gurugram, Haryana 122001", score: 0.99, box: [10, 80, 440, 105] },
+      { text: "Expected Delivery: 24-12-2026", score: 0.99, box: [10, 120, 360, 145] },
+      { text: "Zone: NCR-04", score: 0.99, box: [10, 155, 220, 180] },
+      { text: "1 x Cotton Kurta", score: 0.99, box: [10, 190, 260, 215] },
+      { text: "MRP: INR 1299", score: 0.99, box: [10, 225, 240, 250] },
+      { text: "0.5 kg", score: 0.99, box: [10, 260, 180, 285] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Ananya Verma");
+    expect(res.receiverPhone).toBe("9811122233");
+    expect(res.receiverAddress).toBe("House 8, Sector 15, Gurugram, Haryana");
+    expect(res.receiverAddress).not.toContain("Kurta");
+    expect(res.receiverAddress).not.toContain("NCR-04");
+    expect(res.receiverAddress).not.toContain("1299");
+  });
+
+  test("rejects unsupported international phones without assigning as Indian mobile", () => {
+    const lines: OCRLine[] = [
+      { text: "To: Global Buyer", score: 0.99, box: [10, 10, 320, 35] },
+      { text: "10 Park Street, Kolkata, West Bengal 700019", score: 0.99, box: [10, 45, 420, 70] },
+      { text: "Tel: +44 7911 123456", score: 0.99, box: [10, 80, 340, 105] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverPhone).toBeNull();
+    expect(res.receiverAddress).not.toContain("7911");
+    expect(res.needsReview).toBe(true);
+    expect(res.reviewReasons.some((r) => r.includes("Unsupported international phone"))).toBe(true);
+  });
+
+  test("extracts inline NAME, CITY, STATE, PIN, LANDMARK captions and normalizes Orissa -> Odisha", () => {
+    const lines: OCRLine[] = [
+      { text: "Site Contact Person:", score: 0.99, box: [10, 10, 300, 35] },
+      { text: "Name : Sample Person, Landmark: Near Temple", score: 0.99, box: [10, 45, 420, 70] },
+      { text: "Plot 12, Sample Nagar", score: 0.99, box: [10, 80, 320, 105] },
+      { text: "City: Cuttack, State: Orissa, Pin: 753001", score: 0.99, box: [10, 115, 440, 140] },
+      { text: "Contact Number: +91 98111 00099", score: 0.99, box: [10, 150, 360, 175] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Sample Person");
+    expect(res.receiverAddress).not.toContain("Name :");
+    expect(res.city).toBe("Cuttack");
+    expect(res.state).toBe("Odisha");
+    expect(res.pinCode).toBe("753001");
+    expect(res.receiverPhone).toBe("9811100099");
+  });
+
+  test("never selects address lines, state names, or routing codes as name, and expands MP/MH with PIN", () => {
+    const lines: OCRLine[] = [
+      { text: "DEL", score: 0.99, box: [10, 10, 100, 35] },
+      { text: "(By Air)", score: 0.99, box: [10, 40, 140, 65] },
+      { text: "To:", score: 0.99, box: [10, 80, 80, 105] },
+      { text: "4th Floor, Block 3b", score: 0.99, box: [10, 115, 320, 140] },
+      { text: "Indore, MP 452016", score: 0.99, box: [10, 150, 320, 175] },
+      { text: "Pin code — 452016", score: 0.99, box: [10, 185, 280, 210] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBeNull();
+    expect(res.city).toBe("Indore");
+    expect(res.state).toBe("Madhya Pradesh");
+    expect(res.pinCode).toBe("452016");
+    expect(res.needsReview).toBe(true);
+  });
+
+  test("separates semantic fieldConfidence from raw OCR score", () => {
+    const lines: OCRLine[] = [
+      { text: "To: Example Store", score: 0.99, box: [10, 10, 320, 35] },
+      { text: "12 Sample Road", score: 0.99, box: [10, 45, 320, 70] },
+      { text: "Pune, Maharashtra 411045", score: 0.99, box: [10, 80, 360, 105] },
+      { text: "Mob: 9811112222", score: 0.99, box: [10, 115, 320, 140] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.ocrConfidence).toBe(0.99);
+    expect(res.fieldConfidence.name).toBeLessThan(0.95);
+    expect(res.fieldConfidence.phone).toBeLessThanOrEqual(0.99);
+  });
+});

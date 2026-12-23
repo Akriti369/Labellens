@@ -133,3 +133,19 @@ def test_evaluation_endpoint_returns_sanitized_reference_on_fresh_clone():
         body = resp.json()
         assert body["available"] is True
         assert "totalDiscovered" in body
+
+
+def test_scan_returns_structured_json_on_ocr_runtime_error(monkeypatch):
+    def fake_run_ocr(_img):
+        raise RuntimeError("Simulated PaddleOCR failure")
+
+    monkeypatch.setattr("app.ocr_engine.run_ocr", fake_run_ocr)
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/scan",
+            files={"file": ("white.jpg", _make_jpeg_bytes(brightness=245, with_text=True), "image/jpeg")},
+        )
+        assert resp.status_code == 500
+        assert "application/json" in resp.headers.get("content-type", "")
+        body = resp.json()
+        assert body["detail"]["error"] == "ocr_inference_error"

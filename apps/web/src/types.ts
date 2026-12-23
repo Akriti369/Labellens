@@ -107,6 +107,9 @@ export interface ParsedLabelResult {
 
 export interface ScanResponse {
   cacheHit: boolean;
+  cacheBypassed?: boolean;
+  parserVersion?: string;
+  preprocessingOperations?: string[];
   uprightImageDataUrl?: string | null;
   quality: {
     width: number;
@@ -114,6 +117,7 @@ export interface ScanResponse {
     meanBrightness: number;
     glareRatio: number;
     laplacianVariance: number;
+    warnings?: string[];
   };
   ocr: {
     width: number;
@@ -125,6 +129,12 @@ export interface ScanResponse {
   };
   parsed: ParsedLabelResult;
   baseline: ParsedLabelResult;
+  recovery?: {
+    attempted: boolean;
+    used: boolean;
+    recoveryTimeMs: number;
+  };
+  parserTimeMs?: number;
   processingTimeMs: number;
 }
 

@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import logging
 import os
 import time
 from collections import defaultdict, deque
@@ -21,6 +22,7 @@ from pipeline import ocr_engine, rotate_image_upright
 from quality import MAX_FILE_BYTES, validate_and_preprocess_image
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
+logger = logging.getLogger("labellens.api")
 EVAL_AGGREGATE_PATH = ROOT_DIR / "data" / "private" / "evaluation" / "summary_aggregate.json"
 EVAL_REFERENCE_PATH = ROOT_DIR / "data" / "evaluation" / "baseline_summary.json"
 WEB_DIST_DIR = ROOT_DIR / "apps" / "web" / "dist"
@@ -77,6 +79,20 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": {
+                "error": "internal_server_error",
+                "message": "An unexpected error occurred while processing the request.",
+            }
+        },
+    )
+
+
 class TestLabCaseRequest(BaseModel):
     lines: List[Dict[str, Any]]
     barcodes: List[Dict[str, Any]] = []
@@ -107,6 +123,7 @@ async def scan_label(
     file: UploadFile = File(...),
     skip_quality_gate: bool = Query(default=False),
     rotation_override: Optional[int] = Query(default=None),
+    bypass_cache: bool = Query(default=False),
 ) -> Dict[str, Any]:
     _check_rate_limit(request, "scan", SCAN_RATE_LIMIT)
     total_start = time.perf_counter()
@@ -135,12 +152,14 @@ async def scan_label(
     if rotation_override in (90, 180, 270):
         input_bgr = rotate_image_upright(input_bgr, rotation_override)
 
+    env_bypass = os.environ.get("LABELLENS_BYPASS_CACHE", "0").strip().lower() in {"1", "true", "yes"}
+    use_cache = not (bypass_cache or env_bypass)
     cache_key = (
         compute_cache_key(data, f"rot={rotation_override or 'auto'}")
         if rotation_override
         else compute_cache_key(data)
     )
-    cached = load_cached_ocr(cache_key)
+    cached = load_cached_ocr(cache_key) if use_cache else None
     cache_hit = cached is not None
 
     if cached is not None:
@@ -156,6 +175,12 @@ async def scan_label(
                 status_code=504,
                 detail={"error": "ocr_timeout", "message": f"OCR inference exceeded {OCR_TIMEOUT_SECONDS}s."},
             ) from exc
+        except Exception as exc:
+            logger.exception("OCR inference failed")
+            raise HTTPException(
+                status_code=500,
+                detail={"error": "ocr_inference_error", "message": "OCR engine failed to process this image."},
+            ) from exc
         save_cached_ocr(cache_key, ocr_output)
 
     upright_bgr = rotate_image_upright(input_bgr, int(ocr_output.get("rotationAngle", 0)))
@@ -167,12 +192,14 @@ async def scan_label(
     )
 
     try:
+        parser_start = time.perf_counter()
         parsed_both = await asyncio.to_thread(
             run_ts_parser,
             lines=ocr_output["lines"],
             barcodes=ocr_output.get("barcodes", []),
             mode="both",
         )
+        parser_ms = round((time.perf_counter() - parser_start) * 1000.0, 2)
     except ParserBridgeError as exc:
         raise HTTPException(
             status_code=exc.status_code,
@@ -181,39 +208,55 @@ async def scan_label(
 
     recovery_info: Dict[str, Any] = {"attempted": False, "used": False, "recoveryTimeMs": 0.0}
     if ocr_engine.initialized:
-        rec = await asyncio.to_thread(
-            ocr_engine.run_selective_recovery,
-            upright_bgr,
-            ocr_output["lines"],
-            parsed_both["improved"],
-        )
-        recovery_info = {
-            "attempted": rec["attempted"],
-            "used": rec["used"],
-            "recoveryTimeMs": rec["recoveryTimeMs"],
-        }
-        if rec["used"]:
-            reparsed = await asyncio.to_thread(
-                run_ts_parser,
-                lines=rec["lines"],
-                barcodes=ocr_output.get("barcodes", []),
-                mode="both",
+        try:
+            rec = await asyncio.to_thread(
+                ocr_engine.run_selective_recovery,
+                upright_bgr,
+                ocr_output["lines"],
+                parsed_both["improved"],
             )
-            # Retain recovered output only if it actually improves essential receiver fields
-            orig_imp = parsed_both["improved"]
-            new_imp = reparsed["improved"]
-            orig_count = sum(1 for k in ("receiverName", "receiverAddress", "pinCode", "state") if orig_imp.get(k))
-            new_count = sum(1 for k in ("receiverName", "receiverAddress", "pinCode", "state") if new_imp.get(k))
-            if new_count > orig_count or (new_count == orig_count and new_imp.get("ocrConfidence", 0) > orig_imp.get("ocrConfidence", 0)):
-                ocr_output = {**ocr_output, "lines": rec["lines"]}
-                parsed_both = reparsed
-            else:
-                recovery_info["used"] = False
+            recovery_info = {
+                "attempted": rec["attempted"],
+                "used": rec["used"],
+                "recoveryTimeMs": rec["recoveryTimeMs"],
+            }
+            if rec["used"]:
+                reparsed = await asyncio.to_thread(
+                    run_ts_parser,
+                    lines=rec["lines"],
+                    barcodes=ocr_output.get("barcodes", []),
+                    mode="both",
+                )
+                orig_imp = parsed_both["improved"]
+                new_imp = reparsed["improved"]
+                orig_count = sum(1 for k in ("receiverName", "receiverAddress", "pinCode", "state") if orig_imp.get(k))
+                new_count = sum(1 for k in ("receiverName", "receiverAddress", "pinCode", "state") if new_imp.get(k))
+                if new_count > orig_count or (new_count == orig_count and new_imp.get("ocrConfidence", 0) > orig_imp.get("ocrConfidence", 0)):
+                    ocr_output = {**ocr_output, "lines": rec["lines"]}
+                    parsed_both = reparsed
+                else:
+                    recovery_info["used"] = False
+        except Exception:
+            logger.exception("Selective OCR recovery failed; keeping primary OCR output")
+            recovery_info = {"attempted": True, "used": False, "recoveryTimeMs": 0.0}
 
     total_ms = round((time.perf_counter() - total_start) * 1000.0, 2)
+    preprocessing_ops = [
+        "quality_gate_validated",
+        f"doc_orientation_{int(ocr_output.get('rotationAngle', 0))}deg",
+    ]
+    if rotation_override in (90, 180, 270):
+        preprocessing_ops.append(f"manual_rotation_override_{rotation_override}deg")
+    if recovery_info["used"]:
+        preprocessing_ops.append("selective_roi_recovery_applied")
+    elif recovery_info["attempted"]:
+        preprocessing_ops.append("selective_roi_recovery_retained_original")
 
     return {
         "cacheHit": cache_hit,
+        "cacheBypassed": not use_cache,
+        "parserVersion": "2.1.0",
+        "preprocessingOperations": preprocessing_ops,
         "uprightImageDataUrl": upright_data_url,
         "quality": {
             "width": quality.width,
@@ -227,6 +270,7 @@ async def scan_label(
         "parsed": parsed_both["improved"],
         "baseline": parsed_both["baseline"],
         "recovery": recovery_info,
+        "parserTimeMs": parser_ms,
         "processingTimeMs": total_ms,
     }
 

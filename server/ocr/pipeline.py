@@ -212,6 +212,10 @@ class LabelOCREngine:
 
         t0 = time.perf_counter()
         crop = upright_bgr[y1:y2, x1:x2]
+        if crop.ndim == 2:
+            crop = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR)
+        elif crop.ndim == 3 and crop.shape[2] == 4:
+            crop = cv2.cvtColor(crop, cv2.COLOR_BGRA2BGR)
         # Upscale 1.5x + mild CLAHE on L-channel for contrast recovery
         scale = 1.5 if max(crop.shape[:2]) < 900 else 1.0
         if scale != 1.0:
