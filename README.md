@@ -35,7 +35,11 @@ app_port: 7860
 
 ## Architecture
 
-Interactive repository architecture diagram: https://githubdiagram.com/akriti369/labellens
+<p align="center">
+  <a href="https://githubdiagram.com/akriti369/labellens">
+    <img src="docs/assets/architecture.svg" alt="LabelLens Architecture Diagram" width="100%" />
+  </a>
+</p>
 
 For detailed design decisions, folder structure, and root-cause notes, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROOT_CAUSE_ANALYSIS.md](docs/ROOT_CAUSE_ANALYSIS.md).
 
