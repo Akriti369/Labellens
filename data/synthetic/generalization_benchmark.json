@@ -1,0 +1,542 @@
+{
+  "version": "1.0.0",
+  "description": "28 diverse unseen synthetic shipping labels split into 10 dev and 18 held_out samples for OCR and parser generalization evaluation.",
+  "splits": {
+    "dev": 10,
+    "held_out": 18
+  },
+  "samples": [
+    {
+      "id": "dev-01",
+      "split": "dev",
+      "category": "vertical_standard_missing_rx_phone",
+      "expected": {
+        "receiverName": "Ananya Deshmukh",
+        "receiverPhone": null,
+        "receiverAddress": "Flat 402, Lotus Enclave, Baner Road, Pune",
+        "pinCode": "411045",
+        "city": "Pune",
+        "state": "Maharashtra",
+        "senderName": "Kaveri Traders",
+        "senderPhone": "9820011223",
+        "senderPinCode": "400001",
+        "awbNumber": "774100009001",
+        "referenceNumber": null,
+        "needsReview": true
+      }
+    },
+    {
+      "id": "dev-02",
+      "split": "dev",
+      "category": "side_by_side_2col_sender_left",
+      "expected": {
+        "receiverName": "Rohan Kulkarni",
+        "receiverPhone": "9845012345",
+        "receiverAddress": "18 Indiranagar 2nd Stage",
+        "pinCode": "560038",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "senderName": "Apex Warehousing LLP",
+        "senderPhone": "9811099887",
+        "senderPinCode": "110020",
+        "awbNumber": "558200001102",
+        "referenceNumber": "ORD-8821",
+        "needsReview": false
+      }
+    },
+    {
+      "id": "dev-03",
+      "split": "dev",
+      "category": "low_contrast_faded_thermal",
+      "expected": {
+        "receiverName": "Meera Krishnan",
+        "receiverPhone": "9444011223",
+        "receiverAddress": "22 Anna Salai, Teynampet",
+        "pinCode": "600018",
+        "city": "Chennai",
+        "state": "Tamil Nadu",
+        "senderName": "Southern Logistics",
+        "senderPhone": null,
+        "senderPinCode": "641001",
+        "awbNumber": "661900003303",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "dev-04",
+      "split": "dev",
+      "category": "skewed_5deg_shadow_gradient",
+      "expected": {
+        "receiverName": "Vikramaditya Joshi",
+        "receiverPhone": "9826054321",
+        "receiverAddress": "Plot 14, Vijay Nagar",
+        "pinCode": "452010",
+        "city": "Indore",
+        "state": "Madhya Pradesh",
+        "senderName": "Narmada Depot",
+        "senderPhone": "9827012345",
+        "senderPinCode": "462001",
+        "awbNumber": "442100004404",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "dev-05",
+      "split": "dev",
+      "category": "rotated_90_cw",
+      "expected": {
+        "receiverName": "Priya Chatterjee",
+        "receiverPhone": "9830011224",
+        "receiverAddress": "19 Park Street",
+        "pinCode": "700016",
+        "city": "Kolkata",
+        "state": "West Bengal",
+        "senderName": null,
+        "senderPhone": null,
+        "senderPinCode": null,
+        "awbNumber": "331000005505",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "dev-06",
+      "split": "dev",
+      "category": "ocr_typo_heading_reciever_dropoff",
+      "expected": {
+        "receiverName": "Siddharth Verma",
+        "receiverPhone": "9910022334",
+        "receiverAddress": "Sector 18, Pocket B",
+        "pinCode": "201301",
+        "city": "Noida",
+        "state": "Uttar Pradesh",
+        "senderName": "Metro Hub",
+        "senderPhone": "9810033445",
+        "senderPinCode": "110001",
+        "awbNumber": "229000006606",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "dev-07",
+      "split": "dev",
+      "category": "tabular_invoice_cod_metadata",
+      "expected": {
+        "receiverName": "Nandini Rao",
+        "receiverPhone": "9849011225",
+        "receiverAddress": "Road No 12, Banjara Hills",
+        "pinCode": "500034",
+        "city": "Hyderabad",
+        "state": "Telangana",
+        "senderName": "Deccan Supply Co",
+        "senderPhone": "9848055667",
+        "senderPinCode": "500001",
+        "awbNumber": "991800007707",
+        "referenceNumber": "INV-7707",
+        "needsReview": false
+      }
+    },
+    {
+      "id": "dev-08",
+      "split": "dev",
+      "category": "small_text_high_res",
+      "expected": {
+        "receiverName": "Arjun Malhotra",
+        "receiverPhone": "9814011226",
+        "receiverAddress": "SCO 45, Sector 17",
+        "pinCode": "160017",
+        "city": "Chandigarh",
+        "state": "Chandigarh",
+        "senderName": "North Star Dispatch",
+        "senderPhone": "9815066778",
+        "senderPinCode": "141001",
+        "awbNumber": "118800008808",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "dev-09",
+      "split": "dev",
+      "category": "unlabelled_receiver_branding_top",
+      "expected": {
+        "receiverName": "Kavita Nair",
+        "receiverPhone": "9847011227",
+        "receiverAddress": "MG Road, Ernakulam",
+        "pinCode": "682011",
+        "city": "Kochi",
+        "state": "Kerala",
+        "senderName": null,
+        "senderPhone": null,
+        "senderPinCode": null,
+        "awbNumber": "887700009909",
+        "referenceNumber": null,
+        "needsReview": true
+      }
+    },
+    {
+      "id": "dev-10",
+      "split": "dev",
+      "category": "legacy_state_orissa_inline_captions",
+      "expected": {
+        "receiverName": "Subham Mohanty",
+        "receiverPhone": "9437011228",
+        "receiverAddress": "Janpath Road, Saheed Nagar",
+        "pinCode": "751007",
+        "city": "Bhubaneswar",
+        "state": "Odisha",
+        "senderName": "Coastal Fulfillment",
+        "senderPhone": "9438099881",
+        "senderPinCode": "753001",
+        "awbNumber": "776600001010",
+        "referenceNumber": "REF-1010",
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-01",
+      "split": "held_out",
+      "category": "reversed_order_sender_top_no_rx_phone",
+      "expected": {
+        "receiverName": "Deepak Bansal",
+        "receiverPhone": null,
+        "receiverAddress": "14 MI Road, Panch Batti",
+        "pinCode": "302001",
+        "city": "Jaipur",
+        "state": "Rajasthan",
+        "senderName": "Pink City Exports",
+        "senderPhone": "9829011229",
+        "senderPinCode": "302015",
+        "awbNumber": "665500001111",
+        "referenceNumber": null,
+        "needsReview": true
+      }
+    },
+    {
+      "id": "held-02",
+      "split": "held_out",
+      "category": "side_by_side_2col_receiver_left",
+      "expected": {
+        "receiverName": "Sneha Patel",
+        "receiverPhone": "9825011230",
+        "receiverAddress": "CG Road, Navrangpura",
+        "pinCode": "380009",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "senderName": "Sabarmati Logistics",
+        "senderPhone": "9824055443",
+        "senderPinCode": "395002",
+        "awbNumber": "554400001212",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-03",
+      "split": "held_out",
+      "category": "rotated_270_ccw",
+      "expected": {
+        "receiverName": "Harishankar Iyer",
+        "receiverPhone": "9840011231",
+        "receiverAddress": "45 Cathedral Road",
+        "pinCode": "600086",
+        "city": "Chennai",
+        "state": "Tamil Nadu",
+        "senderName": "Delta Couriers",
+        "senderPhone": "9841022334",
+        "senderPinCode": "600001",
+        "awbNumber": "443300001313",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-04",
+      "split": "held_out",
+      "category": "rotated_180",
+      "expected": {
+        "receiverName": "Pooja Sharma",
+        "receiverPhone": "9818011232",
+        "receiverAddress": "DLF Phase 2, Cyber City",
+        "pinCode": "122002",
+        "city": "Gurugram",
+        "state": "Haryana",
+        "senderName": "Capital Hub",
+        "senderPhone": "9811044556",
+        "senderPinCode": "110037",
+        "awbNumber": "332200001414",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-05",
+      "split": "held_out",
+      "category": "low_contrast_uneven_shadow",
+      "expected": {
+        "receiverName": "Manish Tiwari",
+        "receiverPhone": "9415011233",
+        "receiverAddress": "Hazratganj Main Road",
+        "pinCode": "226001",
+        "city": "Lucknow",
+        "state": "Uttar Pradesh",
+        "senderName": "Gomti Warehouse",
+        "senderPhone": null,
+        "senderPinCode": "208001",
+        "awbNumber": "221100001515",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-06",
+      "split": "held_out",
+      "category": "noisy_mild_blur",
+      "expected": {
+        "receiverName": "Divya Menon",
+        "receiverPhone": "9895011234",
+        "receiverAddress": "Statue Junction, Palayam",
+        "pinCode": "695001",
+        "city": "Thiruvananthapuram",
+        "state": "Kerala",
+        "senderName": "Malabar Dispatch",
+        "senderPhone": "9846011223",
+        "senderPinCode": "673001",
+        "awbNumber": "110000001616",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-07",
+      "split": "held_out",
+      "category": "skewed_minus_4deg_small_text",
+      "expected": {
+        "receiverName": "Rakesh Sinha",
+        "receiverPhone": "9431011235",
+        "receiverAddress": "Boring Road Crossing",
+        "pinCode": "800001",
+        "city": "Patna",
+        "state": "Bihar",
+        "senderName": "Magadh Traders",
+        "senderPhone": "9431299887",
+        "senderPinCode": "800013",
+        "awbNumber": "990000001717",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-08",
+      "split": "held_out",
+      "category": "multi_phone_slash_and_landline",
+      "expected": {
+        "receiverName": "Kiran Bedi",
+        "receiverPhone": "9810011236",
+        "receiverAddress": "Connaught Place, Block B",
+        "pinCode": "110001",
+        "city": "New Delhi",
+        "state": "Delhi",
+        "senderName": "Yamuna Supply",
+        "senderPhone": "9811122334",
+        "senderPinCode": "110092",
+        "awbNumber": "880000001818",
+        "referenceNumber": "PO-1818",
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-09",
+      "split": "held_out",
+      "category": "combined_heading_consignee_pickup",
+      "expected": {
+        "receiverName": "Neha Kapoor",
+        "receiverPhone": "9871011237",
+        "receiverAddress": "Model Town, Phase 1",
+        "pinCode": "141002",
+        "city": "Ludhiana",
+        "state": "Punjab",
+        "senderName": "Sutlej Mills",
+        "senderPhone": "9814099881",
+        "senderPinCode": "141003",
+        "awbNumber": "770000001919",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-10",
+      "split": "held_out",
+      "category": "invoice_with_buyer_and_cod_trap",
+      "expected": {
+        "receiverName": "Tarun Gill",
+        "receiverPhone": null,
+        "receiverAddress": "Sarabha Nagar, Main Market",
+        "pinCode": "141001",
+        "city": "Ludhiana",
+        "state": "Punjab",
+        "senderName": "Doaba Logistics",
+        "senderPhone": "9876011223",
+        "senderPinCode": "144001",
+        "awbNumber": "660000002020",
+        "referenceNumber": "INV-2020",
+        "needsReview": true
+      }
+    },
+    {
+      "id": "held-11",
+      "split": "held_out",
+      "category": "name_and_phone_same_line",
+      "expected": {
+        "receiverName": "Swati Sengupta",
+        "receiverPhone": "9831011238",
+        "receiverAddress": "Salt Lake, Sector V",
+        "pinCode": "700091",
+        "city": "Kolkata",
+        "state": "West Bengal",
+        "senderName": "Hooghly Goods",
+        "senderPhone": "9830099882",
+        "senderPinCode": "711101",
+        "awbNumber": "550000002121",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-12",
+      "split": "held_out",
+      "category": "multiline_company_name_llp",
+      "expected": {
+        "receiverName": "Horizon Precision Components LLP",
+        "receiverPhone": "9822011239",
+        "receiverAddress": "Bhosari MIDC, Sector 7",
+        "pinCode": "411026",
+        "city": "Pune",
+        "state": "Maharashtra",
+        "senderName": "Sahyadri Industrial",
+        "senderPhone": "9823011223",
+        "senderPinCode": "411001",
+        "awbNumber": "440000002222",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-13",
+      "split": "held_out",
+      "category": "low_res_560px_compact_label",
+      "expected": {
+        "receiverName": "Gaurav Mehta",
+        "receiverPhone": "9820011240",
+        "receiverAddress": "Link Road, Malad West",
+        "pinCode": "400064",
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "senderName": "Konkan Traders",
+        "senderPhone": "9821099883",
+        "senderPinCode": "400001",
+        "awbNumber": "330000002323",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-14",
+      "split": "held_out",
+      "category": "international_phone_unsupported",
+      "expected": {
+        "receiverName": "Elena Rostova",
+        "receiverPhone": null,
+        "receiverAddress": "10 Residency Road",
+        "pinCode": "560025",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "senderName": "Global Bridge",
+        "senderPhone": "9845099884",
+        "senderPinCode": "560001",
+        "awbNumber": "220000002424",
+        "referenceNumber": null,
+        "needsReview": true
+      }
+    },
+    {
+      "id": "held-15",
+      "split": "held_out",
+      "category": "pin_above_receiver_block",
+      "expected": {
+        "receiverName": "Prashant Hegde",
+        "receiverPhone": "9880011241",
+        "receiverAddress": "Vidyanagar, Hubballi",
+        "pinCode": "580031",
+        "city": "Hubballi",
+        "state": "Karnataka",
+        "senderName": "Kaveri Hub",
+        "senderPhone": "9845122334",
+        "senderPinCode": "560002",
+        "awbNumber": "110000002525",
+        "referenceNumber": null,
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-16",
+      "split": "held_out",
+      "category": "unlabelled_receiver_only_sender_absent",
+      "expected": {
+        "receiverName": "Lakshmi Narayanan",
+        "receiverPhone": "9443011242",
+        "receiverAddress": "RS Puram, DB Road",
+        "pinCode": "641002",
+        "city": "Coimbatore",
+        "state": "Tamil Nadu",
+        "senderName": null,
+        "senderPhone": null,
+        "senderPinCode": null,
+        "awbNumber": "998800002626",
+        "referenceNumber": null,
+        "needsReview": true
+      }
+    },
+    {
+      "id": "held-17",
+      "split": "held_out",
+      "category": "high_res_1600px_mixed_fonts",
+      "expected": {
+        "receiverName": "Farhan Akhtar",
+        "receiverPhone": "9848011243",
+        "receiverAddress": "Jubilee Hills, Road 36",
+        "pinCode": "500033",
+        "city": "Hyderabad",
+        "state": "Telangana",
+        "senderName": "Charminar Express",
+        "senderPhone": "9849099885",
+        "senderPinCode": "500002",
+        "awbNumber": "887700002727",
+        "referenceNumber": "REF-2727",
+        "needsReview": false
+      }
+    },
+    {
+      "id": "held-18",
+      "split": "held_out",
+      "category": "no_phone_anywhere_both_parties",
+      "expected": {
+        "receiverName": "Bhavna Chauhan",
+        "receiverPhone": null,
+        "receiverAddress": "Race Course Road",
+        "pinCode": "390007",
+        "city": "Vadodara",
+        "state": "Gujarat",
+        "senderName": "Baroda Dispatch",
+        "senderPhone": null,
+        "senderPinCode": "390001",
+        "awbNumber": "776600002828",
+        "referenceNumber": null,
+        "needsReview": true
+      }
+    }
+  ]
+}

@@ -47,23 +47,20 @@ flowchart LR
 
 For detailed design decisions, folder structure, and root-cause notes, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROOT_CAUSE_ANALYSIS.md](docs/ROOT_CAUSE_ANALYSIS.md).
 
-## Key Capabilities
+## Features
 
-- **CPU-Only OCR & Barcodes:** Runs `PP-LCNet_x1_0_doc_ori`, `PP-OCRv5_mobile_det`, `en_PP-OCRv5_mobile_rec`, and `ZXing-C++ 2.3.0` on CPU, initialized once at FastAPI startup.
-- **Ownership-First Dual-Party Parsing:** Separates `receiver`, `sender`, `buyer`, `courier`, and `tracking` blocks across vertical, reversed, and side-by-side layouts so sender/buyer/AWB numbers never leak into receiver fields.
-- **Semantic & Postal Validation:** Filters payment (`COD`), hub (`HUB:`), and sample banners without corrupting words like `Model` or `Pharmacy`, and validates locations offline against `19,238` Indian PIN codes (`data/postal/in_postal_directory.json`, GeoNames CC BY 4.0) without fabricating missing fields.
-- **3-Column Workspace, Exports & Test Lab:** Side-by-side Parcel Preview, Receiver Details, and Sender Details with bounding-box highlighting, `Copy Receiver/Sender Details`, and a compact `Export` menu (`Copy JSON`, `Download JSON`, `Download CSV` with formula-injection protection) reflecting manual edits.
-- **OMS API Integration:** `POST /api/extract` returns a minimal business JSON schema without raw OCR, bounding boxes, or Base64 images.
+- **Local CPU OCR & Barcodes:** Uses `PaddleOCR 3.2.0` (`PP-LCNet` orientation + `PP-OCRv5` det/rec) and `ZXing-C++ 2.3.0` on CPU, with selective region enhancement when fields are missing.
+- **Ownership-First Parsing:** Separates receiver, sender, buyer, courier, and tracking blocks across vertical, reversed, and side-by-side layouts so sender/AWB numbers never leak into `receiverPhone`.
+- **Offline Postal Validation:** Filters invoice/COD/hub noise and checks city/state against `19,238` Indian PIN codes (`data/postal/in_postal_directory.json`) without guessing missing fields.
+- **Workspace, Exports & OMS API:** 3-column scanner with bounding-box highlights, `Copy JSON` / `Download JSON` / `Download CSV`, and a minimal `POST /api/extract` endpoint.
 
-## Evaluation Summary
+## Results
 
-| Benchmark / Suite | Result | Notes |
-|---|---|---|
-| **Bun Parser & Export Suites** | **51 / 51** parser + **3 / 3** export pass | `255` + `18` assertions (`parse-label.spec.ts`, `businessExport.test.ts`) |
-| **Pytest OCR API Suite** | **12 / 12 pass** | Quality gate, health readiness, `/api/scan`, and `/api/extract` |
-| **Frontend Build** (`cd apps/web && npm.cmd run build`) | **0 errors** | `tsc -b && vite build` |
-| **Verified Synthetic Ground Truth** (`8` unseen labels, `14` fields each) | **8 / 8 fully correct** | `0` sender-phone leakage, `0` missing-field false positives |
-| **Private 80-Image Dataset** (`scripts/evaluate_dataset.py`) | **80 / 80 OCR ok** (`0` failed) | **Extraction coverage** (not accuracy; `0` verified annotations): `78` receiver names, `64` phones, `77` addresses, `69` PINs, `9` sender phones excluded, `0` cross-block assignments, `60.0%` (`48/80`) receiver review rate, `95.0%` (`76/80`) sender review rate |
+- **Automated Tests:** `51 / 51` Bun parser tests (`255` assertions), `3 / 3` export tests (`18` assertions), and `12 / 12` Pytest API tests pass; frontend builds cleanly (`tsc -b && vite build`).
+- **28-Label Generalization Benchmark** (`10` dev, `18` held-out; varied fonts, rotations, skews, shadows, and low contrast):
+  - **Held-out (`n=18`):** `0.9769` micro-F1, `97.47%` exact-match accuracy, `0` sender-phone leakage.
+  - **Overall (`n=28`):** `0.9619` micro-F1, `94.81%` exact-match accuracy, `0` sender-phone leakage (`6` remaining failures from OCR `O`/`0` or `I`/`l` confusions, sparse small-font quality gate, and one `New Delhi` / branding edge case).
+- **Private 80-Image Dataset:** `80 / 80` OCR scans succeeded (`78` receiver names, `64` phones, `77` addresses, `69` PINs, `9` sender phones excluded). Since the private dataset has no verified ground truth, these are extraction counts rather than accuracy.
 
 ## Quick Start
 

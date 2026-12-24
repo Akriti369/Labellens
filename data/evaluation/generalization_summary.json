@@ -1,0 +1,466 @@
+{
+  "dev": {
+    "count": 10,
+    "preprocessingRejected": 1,
+    "microPrecision": 0.9882,
+    "microRecall": 0.8842,
+    "microF1": 0.9333,
+    "overallExactMatchAccuracy": 0.9,
+    "senderLeakageCount": 0,
+    "senderLeakageRate": 0.0,
+    "manualReviewCount": 3,
+    "manualReviewRate": 0.3,
+    "avgLatencyMs": 2357.66,
+    "medianLatencyMs": 2429.89,
+    "ocrRecognitionErrors": 1,
+    "parserAssignmentErrors": 0,
+    "fields": {
+      "receiverName": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "receiverPhone": {
+        "precision": 1.0,
+        "recall": 0.8889,
+        "f1": 0.9412,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "receiverAddress": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "pinCode": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "city": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "state": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "senderName": {
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "senderPhone": {
+        "precision": 1.0,
+        "recall": 0.8571,
+        "f1": 0.9231,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "senderPinCode": {
+        "precision": 1.0,
+        "recall": 0.875,
+        "f1": 0.9333,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "awbNumber": {
+        "precision": 1.0,
+        "recall": 0.9,
+        "f1": 0.9474,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      },
+      "referenceNumber": {
+        "precision": 0.6667,
+        "recall": 0.6667,
+        "f1": 0.6667,
+        "exactMatchAccuracy": 0.9,
+        "exactCount": 9,
+        "total": 10
+      }
+    }
+  },
+  "held_out": {
+    "count": 18,
+    "preprocessingRejected": 0,
+    "microPrecision": 0.9826,
+    "microRecall": 0.9713,
+    "microF1": 0.9769,
+    "overallExactMatchAccuracy": 0.9747,
+    "senderLeakageCount": 0,
+    "senderLeakageRate": 0.0,
+    "manualReviewCount": 8,
+    "manualReviewRate": 0.4444,
+    "avgLatencyMs": 4808.53,
+    "medianLatencyMs": 4488.55,
+    "ocrRecognitionErrors": 2,
+    "parserAssignmentErrors": 3,
+    "fields": {
+      "receiverName": {
+        "precision": 0.9444,
+        "recall": 0.9444,
+        "f1": 0.9444,
+        "exactMatchAccuracy": 0.9444,
+        "exactCount": 17,
+        "total": 18
+      },
+      "receiverPhone": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exactMatchAccuracy": 1.0,
+        "exactCount": 18,
+        "total": 18
+      },
+      "receiverAddress": {
+        "precision": 0.9444,
+        "recall": 0.9444,
+        "f1": 0.9444,
+        "exactMatchAccuracy": 0.9444,
+        "exactCount": 17,
+        "total": 18
+      },
+      "pinCode": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exactMatchAccuracy": 1.0,
+        "exactCount": 18,
+        "total": 18
+      },
+      "city": {
+        "precision": 1.0,
+        "recall": 0.9444,
+        "f1": 0.9714,
+        "exactMatchAccuracy": 0.9444,
+        "exactCount": 17,
+        "total": 18
+      },
+      "state": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exactMatchAccuracy": 1.0,
+        "exactCount": 18,
+        "total": 18
+      },
+      "senderName": {
+        "precision": 1.0,
+        "recall": 0.9412,
+        "f1": 0.9697,
+        "exactMatchAccuracy": 0.9444,
+        "exactCount": 17,
+        "total": 18
+      },
+      "senderPhone": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exactMatchAccuracy": 1.0,
+        "exactCount": 18,
+        "total": 18
+      },
+      "senderPinCode": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exactMatchAccuracy": 1.0,
+        "exactCount": 18,
+        "total": 18
+      },
+      "awbNumber": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "exactMatchAccuracy": 1.0,
+        "exactCount": 18,
+        "total": 18
+      },
+      "referenceNumber": {
+        "precision": 0.6667,
+        "recall": 0.6667,
+        "f1": 0.6667,
+        "exactMatchAccuracy": 0.9444,
+        "exactCount": 17,
+        "total": 18
+      }
+    }
+  },
+  "overall": {
+    "count": 28,
+    "preprocessingRejected": 1,
+    "microPrecision": 0.9844,
+    "microRecall": 0.9405,
+    "microF1": 0.9619,
+    "overallExactMatchAccuracy": 0.9481,
+    "senderLeakageCount": 0,
+    "senderLeakageRate": 0.0,
+    "manualReviewCount": 11,
+    "manualReviewRate": 0.3929,
+    "avgLatencyMs": 3933.22,
+    "medianLatencyMs": 3710.43,
+    "ocrRecognitionErrors": 3,
+    "parserAssignmentErrors": 3,
+    "fields": {
+      "receiverName": {
+        "precision": 0.963,
+        "recall": 0.9286,
+        "f1": 0.9455,
+        "exactMatchAccuracy": 0.9286,
+        "exactCount": 26,
+        "total": 28
+      },
+      "receiverPhone": {
+        "precision": 1.0,
+        "recall": 0.9565,
+        "f1": 0.9778,
+        "exactMatchAccuracy": 0.9643,
+        "exactCount": 27,
+        "total": 28
+      },
+      "receiverAddress": {
+        "precision": 0.963,
+        "recall": 0.9286,
+        "f1": 0.9455,
+        "exactMatchAccuracy": 0.9286,
+        "exactCount": 26,
+        "total": 28
+      },
+      "pinCode": {
+        "precision": 1.0,
+        "recall": 0.9643,
+        "f1": 0.9818,
+        "exactMatchAccuracy": 0.9643,
+        "exactCount": 27,
+        "total": 28
+      },
+      "city": {
+        "precision": 1.0,
+        "recall": 0.9286,
+        "f1": 0.963,
+        "exactMatchAccuracy": 0.9286,
+        "exactCount": 26,
+        "total": 28
+      },
+      "state": {
+        "precision": 1.0,
+        "recall": 0.9643,
+        "f1": 0.9818,
+        "exactMatchAccuracy": 0.9643,
+        "exactCount": 27,
+        "total": 28
+      },
+      "senderName": {
+        "precision": 1.0,
+        "recall": 0.92,
+        "f1": 0.9583,
+        "exactMatchAccuracy": 0.9286,
+        "exactCount": 26,
+        "total": 28
+      },
+      "senderPhone": {
+        "precision": 1.0,
+        "recall": 0.9545,
+        "f1": 0.9767,
+        "exactMatchAccuracy": 0.9643,
+        "exactCount": 27,
+        "total": 28
+      },
+      "senderPinCode": {
+        "precision": 1.0,
+        "recall": 0.96,
+        "f1": 0.9796,
+        "exactMatchAccuracy": 0.9643,
+        "exactCount": 27,
+        "total": 28
+      },
+      "awbNumber": {
+        "precision": 1.0,
+        "recall": 0.9643,
+        "f1": 0.9818,
+        "exactMatchAccuracy": 0.9643,
+        "exactCount": 27,
+        "total": 28
+      },
+      "referenceNumber": {
+        "precision": 0.6667,
+        "recall": 0.6667,
+        "f1": 0.6667,
+        "exactMatchAccuracy": 0.9286,
+        "exactCount": 26,
+        "total": 28
+      }
+    }
+  },
+  "failures": [
+    {
+      "id": "dev-02",
+      "split": "dev",
+      "category": "side_by_side_2col_sender_left",
+      "status": "OK",
+      "failedFields": {
+        "referenceNumber": {
+          "match": false,
+          "pred": "0RD-8821",
+          "exp": "ORD-8821",
+          "cause": "OCR_RECOGNITION_ERROR"
+        }
+      }
+    },
+    {
+      "id": "dev-08",
+      "split": "dev",
+      "category": "small_text_high_res",
+      "status": "PREPROCESSING_REJECTED",
+      "failedFields": {
+        "receiverName": {
+          "match": false,
+          "pred": null,
+          "exp": "Arjun Malhotra",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "receiverPhone": {
+          "match": false,
+          "pred": null,
+          "exp": "9814011226",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "receiverAddress": {
+          "match": false,
+          "pred": null,
+          "exp": "SCO 45, Sector 17",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "pinCode": {
+          "match": false,
+          "pred": null,
+          "exp": "160017",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "city": {
+          "match": false,
+          "pred": null,
+          "exp": "Chandigarh",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "state": {
+          "match": false,
+          "pred": null,
+          "exp": "Chandigarh",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "senderName": {
+          "match": false,
+          "pred": null,
+          "exp": "North Star Dispatch",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "senderPhone": {
+          "match": false,
+          "pred": null,
+          "exp": "9815066778",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "senderPinCode": {
+          "match": false,
+          "pred": null,
+          "exp": "141001",
+          "cause": "PREPROCESSING_REJECTED"
+        },
+        "awbNumber": {
+          "match": false,
+          "pred": null,
+          "exp": "118800008808",
+          "cause": "PREPROCESSING_REJECTED"
+        }
+      }
+    },
+    {
+      "id": "held-01",
+      "split": "held_out",
+      "category": "reversed_order_sender_top_no_rx_phone",
+      "status": "OK",
+      "failedFields": {
+        "receiverAddress": {
+          "match": false,
+          "pred": "14 Ml Road, Panch Batti, Jaipur, Rajasthan",
+          "exp": "14 MI Road, Panch Batti",
+          "cause": "OCR_RECOGNITION_ERROR"
+        }
+      }
+    },
+    {
+      "id": "held-03",
+      "split": "held_out",
+      "category": "rotated_270_ccw",
+      "status": "OK",
+      "failedFields": {
+        "receiverName": {
+          "match": false,
+          "pred": "Harishankar lyer",
+          "exp": "Harishankar Iyer",
+          "cause": "OCR_RECOGNITION_ERROR"
+        }
+      }
+    },
+    {
+      "id": "held-08",
+      "split": "held_out",
+      "category": "multi_phone_slash_and_landline",
+      "status": "OK",
+      "failedFields": {
+        "city": {
+          "match": false,
+          "pred": null,
+          "exp": "New Delhi",
+          "cause": "PARSER_ASSIGNMENT_ERROR"
+        },
+        "referenceNumber": {
+          "match": false,
+          "pred": "P0-1818",
+          "exp": "PO-1818",
+          "cause": "PARSER_ASSIGNMENT_ERROR"
+        }
+      }
+    },
+    {
+      "id": "held-17",
+      "split": "held_out",
+      "category": "high_res_1600px_mixed_fonts",
+      "status": "OK",
+      "failedFields": {
+        "senderName": {
+          "match": false,
+          "pred": null,
+          "exp": "Charminar Express",
+          "cause": "PARSER_ASSIGNMENT_ERROR"
+        }
+      }
+    }
+  ]
+}

@@ -54,12 +54,30 @@ def _has_readable_white_paper_contrast(gray: np.ndarray, laplacian_var: float) -
     contrast = float(p95 - p01)
     edges = cv2.Canny(gray, 60, 150)
     edge_density = float(np.mean(edges > 0))
-    return (
+    if (
         dark_text_ratio >= 0.004
         and contrast >= 60.0
         and laplacian_var >= 120.0
         and edge_density >= 0.005
-    )
+    ):
+        return True
+
+    # High-resolution white labels with small sparse text can have low global dark-pixel
+    # ratios; inspect 4x4 local tiles for at least one sharp, high-contrast text region.
+    h, w = gray.shape[:2]
+    if h >= 120 and w >= 120 and laplacian_var >= 40.0 and contrast >= 50.0:
+        th, tw = max(1, h // 4), max(1, w // 4)
+        for r in range(4):
+            for c in range(4):
+                tile = gray[r * th : (r + 1) * th, c * tw : (c + 1) * tw]
+                if tile.size == 0:
+                    continue
+                t_dark = float(np.mean(tile < 180))
+                t_p01, t_p95 = np.percentile(tile, [1, 95])
+                t_lap = float(cv2.Laplacian(tile, cv2.CV_64F).var())
+                if t_dark >= 0.008 and (t_p95 - t_p01) >= 60.0 and t_lap >= 90.0:
+                    return True
+    return False
 
 
 def validate_and_preprocess_image(data: bytes, skip_quality_gate: bool = False) -> QualityCheckResult:

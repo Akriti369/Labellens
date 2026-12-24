@@ -48,7 +48,7 @@ const TRACKING_OR_REF_LINE_RE =
   /\b(?:awb|waybill|e[\s-]*way\s*bill|tracking|dispatch\s*doc|other\s*references?|reference\s*(?:no|number)|ref\.?\s*(?:no|number)|order\s*(?:no|number)|serial\s*(?:no|number)|invoice\s*(?:no|number)|gst(?:in)?|pan\s*no)\b/i;
 
 const COMPANY_SUFFIX_RE =
-  /\b(?:pvt\.?\s*ltd\.?|private\s+limited|limited|ltd\.?|llp|inc\.?|corp\.?|enterprises|solutions|industries|traders|services|logistics|overseas)\b/i;
+  /\b(?:pvt\.?\s*ltd\.?|private\s+limited|limited|ltd\.?|llp|inc\.?|corp\.?|enterprises|solutions|industries|traders|services|logistics|overseas|industrial(?!\s+(?:park|estate|area|zone|phase|road)))\b/i;
 
 const ADDRESS_EVIDENCE_RE =
   /\b(?:road|rd|street|st|lane|ln|plot|sector|nagar|park|floor|flr|flat|apt|house|building|bldg|dist|district|pin|pincode|colony|village|market|bazar|bazaar|chowk|marg|phase|block|industrial|estate|highway|near|opp|opposite|behind|c\/o|p\.?o\.?|india)\b/i;
@@ -776,12 +776,14 @@ function extractPartyDetails(targetLines: OCRLine[]): {
       countryBox = rawLine.box;
     }
 
-    // State check: complete Indian state names + legacy names (Orissa -> Odisha)
+    // State check: complete Indian state names + legacy names (Orissa -> Odisha).
+    // Prefer "Delhi" over "New Delhi" when both appear (e.g. "New Delhi, Delhi 110001").
     if (!state) {
       const lower = text.toLowerCase();
-      const foundState = INDIAN_STATES.find((s) =>
-        new RegExp(`\\b${s.toLowerCase()}\\b`).test(lower)
-      );
+      const foundState = INDIAN_STATES.find((s) => {
+        if (s === "New Delhi" && /,\s*delhi\b/i.test(lower)) return false;
+        return new RegExp(`\\b${s.toLowerCase()}\\b`).test(lower);
+      });
       if (foundState) {
         state = foundState;
         stateScore = rawLine.score;
@@ -897,6 +899,14 @@ function extractPartyDetails(targetLines: OCRLine[]): {
     const strippedContact = cleanAddressLine(text);
     if (!strippedContact) continue;
 
+    // Exclude tracking/reference lines and courier branding headers from name & address
+    if (
+      TRACKING_OR_REF_LINE_RE.test(text) ||
+      /^\s*(?:ref|po|invoice)\s*[:.#-]/i.test(text)
+    ) {
+      continue;
+    }
+
     // Name extraction (never select address lines, routing codes, or branding headers as name)
     const looksLikeAddressLine =
       ADDRESS_EVIDENCE_RE.test(strippedContact) && !COMPANY_SUFFIX_RE.test(strippedContact);
@@ -904,11 +914,20 @@ function extractPartyDetails(targetLines: OCRLine[]): {
     const isStateOnly =
       INDIAN_STATES.some((s) => s.toLowerCase() === strippedContact.toLowerCase()) ||
       Boolean(LEGACY_STATE_MAP[strippedContact.toLowerCase()]);
+    const isExplicitCourierBranding =
+      BRANDING_HEADER_RE.test(strippedContact) &&
+      (/\b(?:courier|parcel\s*service|tax\s*invoice|delivery\s*note|packing\s*label|www\.|http|e-?mail)\b/i.test(
+        strippedContact
+      ) ||
+        (!name && addressParts.length === 0 && !COMPANY_SUFFIX_RE.test(strippedContact)));
+    if (isExplicitCourierBranding && !name && addressParts.length === 0) {
+      continue;
+    }
     if (
       !name &&
       rawLine.score >= 0.6 &&
       !PIN_RE.test(text) &&
-      !BRANDING_HEADER_RE.test(strippedContact) &&
+      !isExplicitCourierBranding &&
       !looksLikeAddressLine &&
       !looksLikeShortCode &&
       !isStateOnly &&
@@ -1046,7 +1065,7 @@ function extractAwbAndReference(
     }
     if (!referenceNumber) {
       const refMatch = line.text.match(
-        /\b(?:other\s*references?|reference\s*(?:no\.?|number)?|ref\.?\s*(?:no\.?|number)|ref\.?(?=\s*[:.#-])|order\s*(?:no\.?|number)|serial\s*(?:no\.?|number))\s*[:.#-]?\s*([A-Z0-9][A-Z0-9\-\/]{3,23})\b/i
+        /\b(?:other\s*references?|reference\s*(?:no\.?|number)?|ref\.?\s*(?:no\.?|number)|ref\.?(?=\s*[:.#-])|order\s*(?:no\.?|number)|serial\s*(?:no\.?|number)|invoice(?:\s*(?:no\.?|number))?(?=\s*[:.#-])|po(?:\s*(?:no\.?|number))?(?=\s*[:.#-]))\s*[:.#-]?\s*([A-Z0-9][A-Z0-9\-\/]{3,23})\b/i
       );
       if (
         refMatch &&

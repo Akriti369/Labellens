@@ -114,6 +114,11 @@ class LabelOCREngine:
                     interpolation=cv2.INTER_CUBIC,
                 )
                 try_read(upscaled)
+        if not barcodes:
+            # Retry with CLAHE contrast enhancement for faded/low-contrast barcodes
+            gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
+            clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+            try_read(clahe.apply(gray))
         return barcodes
 
     def run_ocr(self, image_bgr: np.ndarray) -> Dict[str, Any]:
@@ -167,6 +172,35 @@ class LabelOCREngine:
             "ocrTimeMs": elapsed_ms,
         }
 
+    def _enhance_region_for_ocr(self, crop_bgr: np.ndarray) -> np.ndarray:
+        """
+        Applies adaptive illumination normalization, CLAHE contrast enhancement,
+        and mild sharpening for faded, shadowed, or small-text label crops.
+        """
+        if crop_bgr.ndim == 2:
+            crop_bgr = cv2.cvtColor(crop_bgr, cv2.COLOR_GRAY2BGR)
+        elif crop_bgr.ndim == 3 and crop_bgr.shape[2] == 4:
+            crop_bgr = cv2.cvtColor(crop_bgr, cv2.COLOR_BGRA2BGR)
+
+        scale = 1.5 if max(crop_bgr.shape[:2]) < 900 else 1.0
+        if scale != 1.0:
+            crop_bgr = cv2.resize(
+                crop_bgr,
+                (int(round(crop_bgr.shape[1] * scale)), int(round(crop_bgr.shape[0] * scale))),
+                interpolation=cv2.INTER_CUBIC,
+            )
+
+        lab = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        # Flatten uneven lighting / shadow gradients before CLAHE
+        bg = cv2.GaussianBlur(l_ch, (0, 0), sigmaX=25, sigmaY=25)
+        norm_l = cv2.divide(l_ch, np.maximum(bg, 1), scale=220)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        enhanced_l = clahe.apply(norm_l)
+        enhanced = cv2.cvtColor(cv2.merge((enhanced_l, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+        blurred = cv2.GaussianBlur(enhanced, (0, 0), 1.0)
+        return cv2.addWeighted(enhanced, 1.25, blurred, -0.25, 0)
+
     def run_selective_recovery(
         self,
         upright_bgr: np.ndarray,
@@ -174,21 +208,26 @@ class LabelOCREngine:
         parsed: Dict[str, Any],
     ) -> Dict[str, Any]:
         """
-        Targeted second OCR pass ONLY on the affected region when essential receiver
+        Targeted second OCR pass ONLY on the affected region when essential receiver/sender
         fields are missing or have low OCR confidence (< 0.72). Benchmarks latency and
         retains original lines unless stronger evidence is recovered.
         """
-        missing_essential = any(
+        missing_receiver = any(
             not parsed.get(k) for k in ("receiverName", "receiverAddress", "pinCode", "state")
         )
+        has_sender_block = any(blk.get("role") == "sender" for blk in parsed.get("blocks", []))
+        missing_sender = has_sender_block and any(
+            not parsed.get(k) for k in ("senderName", "senderAddress")
+        )
         low_conf_lines = [l for l in lines if float(l.get("score", 0)) < 0.72]
-        if not missing_essential and not low_conf_lines:
+        if not missing_receiver and not missing_sender and not low_conf_lines:
             return {"attempted": False, "used": False, "recoveryTimeMs": 0.0, "lines": lines}
 
         h, w = upright_bgr.shape[:2]
         target_box: Optional[List[int]] = None
+        target_role = "sender" if (missing_sender and not missing_receiver) else "receiver"
         for blk in parsed.get("blocks", []):
-            if blk.get("role") == "receiver" and blk.get("box"):
+            if blk.get("role") == target_role and blk.get("box"):
                 target_box = blk["box"]
                 break
 
@@ -212,22 +251,8 @@ class LabelOCREngine:
 
         t0 = time.perf_counter()
         crop = upright_bgr[y1:y2, x1:x2]
-        if crop.ndim == 2:
-            crop = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR)
-        elif crop.ndim == 3 and crop.shape[2] == 4:
-            crop = cv2.cvtColor(crop, cv2.COLOR_BGRA2BGR)
-        # Upscale 1.5x + mild CLAHE on L-channel for contrast recovery
         scale = 1.5 if max(crop.shape[:2]) < 900 else 1.0
-        if scale != 1.0:
-            crop = cv2.resize(
-                crop,
-                (int(round(crop.shape[1] * scale)), int(round(crop.shape[0] * scale))),
-                interpolation=cv2.INTER_CUBIC,
-            )
-        lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)
-        l_ch, a_ch, b_ch = cv2.split(lab)
-        clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
-        enhanced = cv2.cvtColor(cv2.merge((clahe.apply(l_ch), a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+        enhanced = self._enhance_region_for_ocr(crop)
 
         with self._lock:
             raw_results = self._ocr.predict(enhanced)

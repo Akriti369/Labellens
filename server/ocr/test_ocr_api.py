@@ -142,7 +142,7 @@ def test_scan_returns_structured_json_on_ocr_runtime_error(monkeypatch):
     monkeypatch.setattr("app.ocr_engine.run_ocr", fake_run_ocr)
     with TestClient(app) as client:
         resp = client.post(
-            "/api/scan",
+            "/api/scan?bypass_cache=true",
             files={"file": ("white.jpg", _make_jpeg_bytes(brightness=245, with_text=True), "image/jpeg")},
         )
         assert resp.status_code == 500
