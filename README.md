@@ -35,15 +35,7 @@ app_port: 7860
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  UI["React + Vite UI"] -->|"/api/scan"| API["FastAPI (Python 3.11)"]
-  API --> QG["Quality Gate & Upright Rotation"]
-  QG --> OCR["PaddleOCR 3.2.0 + ZXing-C++"]
-  OCR --> BRIDGE["Python-to-Bun Bridge"]
-  BRIDGE --> PARSER["Layout-Aware Parser + Offline Postal Directory"]
-  PARSER --> OUT["Dual-Party JSON & Review Flags"]
-```
+Interactive repository architecture diagram: https://githubdiagram.com/akriti369/labellens
 
 For detailed design decisions, folder structure, and root-cause notes, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROOT_CAUSE_ANALYSIS.md](docs/ROOT_CAUSE_ANALYSIS.md).
 
