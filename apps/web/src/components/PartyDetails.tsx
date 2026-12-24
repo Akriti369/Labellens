@@ -1,4 +1,7 @@
+import { useState } from "react";
+import { Check, Copy } from "lucide-react";
 import type { FieldBoxKey, FieldConfidenceMap } from "../types";
+import { formatPartyCopyText } from "../utils/businessExport";
 
 export interface PartyFormValues {
   name: string;
@@ -45,7 +48,16 @@ export function PartyDetails({
   hasData,
 }: PartyDetailsProps) {
   const isSender = party === "sender";
+  const [copiedParty, setCopiedParty] = useState(false);
   const accentColor = isSender ? "var(--warning)" : "var(--navy-primary)";
+
+  function handleCopyParty() {
+    const text = formatPartyCopyText(values, alternatePhones);
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedParty(true);
+    setTimeout(() => setCopiedParty(false), 1800);
+  }
   const badgeClass = !hasData
     ? "badge-neutral"
     : needsReview
@@ -84,7 +96,21 @@ export function PartyDetails({
         <h2 style={{ fontSize: 18, color: isSender ? "var(--warning)" : "var(--text-primary)" }}>
           {title}
         </h2>
-        <span className={`badge ${badgeClass}`}>{statusLabel}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {hasData && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleCopyParty}
+              style={{ padding: "4px 8px", fontSize: 11 }}
+              title={`Copy ${isSender ? "Sender" : "Receiver"} Details`}
+            >
+              {copiedParty ? <Check size={12} /> : <Copy size={12} />}
+              {copiedParty ? "Copied" : isSender ? "Copy Sender Details" : "Copy Receiver Details"}
+            </button>
+          )}
+          <span className={`badge ${badgeClass}`}>{statusLabel}</span>
+        </div>
       </div>
 
       {/* Synchronized Field Arrangement */}

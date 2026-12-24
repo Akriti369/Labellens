@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Maximize2,
@@ -19,6 +20,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { BlockRole, FieldBoxKey, ScanResponse } from "../types";
+import { buildBusinessCsv, buildBusinessExport } from "../utils/businessExport";
 import { buildDiagnosticExport } from "../utils/diagnosticExport";
 import { PartyDetails, type PartyFormValues } from "./PartyDetails";
 
@@ -50,6 +52,8 @@ export function ScannerWorkspace() {
   const [activeField, setActiveField] = useState<{ party: "receiver" | "sender"; key: FieldBoxKey } | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedDiag, setCopiedDiag] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
 
   const [receiverValues, setReceiverValues] = useState<PartyFormValues>(EMPTY_PARTY);
   const [senderValues, setSenderValues] = useState<PartyFormValues>(EMPTY_PARTY);
@@ -178,17 +182,60 @@ export function ScannerWorkspace() {
     if (cameraInputRef.current) cameraInputRef.current.value = "";
   }
 
+  function showFeedback(label: string) {
+    setExportFeedback(label);
+    setTimeout(() => setExportFeedback(null), 2200);
+  }
+
+  function triggerDownload(content: string, filename: string, mimeType: string) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function getBusinessPayload() {
+    if (!scanData) return null;
+    return buildBusinessExport(scanData.parsed, receiverValues, senderValues, formAwb, formRef);
+  }
+
   function handleCopyJson() {
-    if (!scanData) return;
-    navigator.clipboard.writeText(JSON.stringify(buildDiagnosticExport(scanData), null, 2));
+    const payload = getBusinessPayload();
+    if (!payload) return;
+    navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
     setCopied(true);
+    setExportOpen(false);
+    showFeedback("Copied JSON");
     setTimeout(() => setCopied(false), 1800);
+  }
+
+  function handleDownloadJson() {
+    const payload = getBusinessPayload();
+    if (!payload) return;
+    triggerDownload(JSON.stringify(payload, null, 2), "labellens-export.json", "application/json");
+    setExportOpen(false);
+    showFeedback("Downloaded JSON");
+  }
+
+  function handleDownloadCsv() {
+    const payload = getBusinessPayload();
+    if (!payload) return;
+    triggerDownload(buildBusinessCsv(payload), "labellens-export.csv", "text/csv;charset=utf-8");
+    setExportOpen(false);
+    showFeedback("Downloaded CSV");
   }
 
   function handleCopyDiagnostics() {
     if (!scanData) return;
     navigator.clipboard.writeText(JSON.stringify(buildDiagnosticExport(scanData), null, 2));
     setCopiedDiag(true);
+    setExportOpen(false);
+    showFeedback("Copied Diagnostics");
     setTimeout(() => setCopiedDiag(false), 1800);
   }
 
@@ -279,16 +326,87 @@ export function ScannerWorkspace() {
             </button>
           )}
           {scanData && (
-            <>
-              <button type="button" className="btn-secondary" onClick={handleCopyJson}>
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? "Copied JSON" : "Copy JSON"}
+            <div style={{ position: "relative" }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setExportOpen((v) => !v)}
+                aria-expanded={exportOpen}
+              >
+                {exportFeedback ? <Check size={14} /> : <Download size={14} />}
+                {exportFeedback || "Export"}
+                <ChevronDown size={13} />
               </button>
-              <button type="button" className="btn-secondary" onClick={handleCopyDiagnostics}>
-                {copiedDiag ? <Check size={14} /> : <Copy size={14} />}
-                {copiedDiag ? "Copied Diagnostics" : "Copy Diagnostics"}
-              </button>
-            </>
+              {exportOpen && (
+                <div
+                  className="surface-panel"
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    top: "calc(100% + 6px)",
+                    minWidth: 230,
+                    padding: 8,
+                    zIndex: 40,
+                    display: "grid",
+                    gap: 4,
+                    boxShadow: "0 8px 24px rgba(24, 54, 83, 0.12)",
+                  }}
+                >
+                  {(essentialReceiverMissing || parsed?.needsReview) && (
+                    <div
+                      style={{
+                        padding: "6px 8px",
+                        borderRadius: 6,
+                        background: "var(--warning-bg)",
+                        color: "var(--warning)",
+                        fontSize: 11,
+                        fontWeight: 600,
+                        marginBottom: 4,
+                      }}
+                    >
+                      Warning: Unverified or incomplete details — review before OMS import.
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ justifyContent: "flex-start", border: "none" }}
+                    onClick={handleCopyJson}
+                  >
+                    {copied ? <Check size={13} /> : <Copy size={13} />}
+                    Copy JSON
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ justifyContent: "flex-start", border: "none" }}
+                    onClick={handleDownloadJson}
+                  >
+                    <Download size={13} />
+                    Download JSON
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ justifyContent: "flex-start", border: "none" }}
+                    onClick={handleDownloadCsv}
+                  >
+                    <Download size={13} />
+                    Download CSV
+                  </button>
+                  <div style={{ borderTop: "1px solid var(--border)", margin: "2px 0" }} />
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ justifyContent: "flex-start", border: "none", color: "var(--text-secondary)" }}
+                    onClick={handleCopyDiagnostics}
+                  >
+                    {copiedDiag ? <Check size={13} /> : <Copy size={13} />}
+                    Copy Diagnostics (Debug)
+                  </button>
+                </div>
+              )}
+            </div>
           )}
           <button type="button" className="btn-secondary" onClick={handleReset}>
             <RotateCcw size={14} /> Reset Scan

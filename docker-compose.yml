@@ -1,0 +1,24 @@
+services:
+  labellens:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: labellens:latest
+    container_name: labellens
+    ports:
+      - "${LABELLENS_PORT:-7860}:7860"
+    environment:
+      - BUN_BIN=bun
+      - PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
+    volumes:
+      - labellens_ocr_cache:/app/data/private/ocr_cache
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:7860/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+volumes:
+  labellens_ocr_cache:

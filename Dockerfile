@@ -15,7 +15,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BUN_INSTALL=/usr/local \
     BUN_BIN=bun \
     HOME=/home/user \
-    PADDLEX_HOME=/home/user/.paddlex
+    PADDLEX_HOME=/home/user/.paddlex \
+    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \

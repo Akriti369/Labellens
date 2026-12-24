@@ -275,6 +275,67 @@ async def scan_label(
     }
 
 
+@app.post("/api/extract")
+async def extract_order_details(
+    request: Request,
+    file: UploadFile = File(...),
+    skip_quality_gate: bool = Query(default=False),
+    rotation_override: Optional[int] = Query(default=None),
+    bypass_cache: bool = Query(default=False),
+) -> Dict[str, Any]:
+    """
+    Clean, minimal extraction endpoint for Order Management System (OMS) integration.
+    Returns only business-relevant receiver, sender, shipment, confidence, and review fields.
+    """
+    scan_res = await scan_label(
+        request=request,
+        file=file,
+        skip_quality_gate=skip_quality_gate,
+        rotation_override=rotation_override,
+        bypass_cache=bypass_cache,
+    )
+    p = scan_res["parsed"]
+    return {
+        "receiver": {
+            "name": p.get("receiverName"),
+            "phone": p.get("receiverPhone"),
+            "alternatePhones": (p.get("receiverPhones") or [])[1:],
+            "landlinePhone": p.get("landlinePhone"),
+            "address": p.get("receiverAddress"),
+            "city": p.get("city"),
+            "pinCode": p.get("pinCode"),
+            "state": p.get("state"),
+            "country": p.get("country"),
+            "cityStateVerified": bool(p.get("cityStateVerified", False)),
+        },
+        "sender": {
+            "name": p.get("senderName"),
+            "phone": p.get("senderPhone"),
+            "alternatePhones": (p.get("senderPhones") or [])[1:],
+            "landlinePhone": p.get("senderLandlinePhone"),
+            "address": p.get("senderAddress"),
+            "city": p.get("senderCity"),
+            "pinCode": p.get("senderPinCode"),
+            "state": p.get("senderState"),
+            "country": p.get("senderCountry"),
+        },
+        "shipment": {
+            "awbNumber": p.get("awbNumber"),
+            "referenceNumber": p.get("referenceNumber"),
+        },
+        "confidence": {
+            "ocrConfidence": p.get("ocrConfidence", 0),
+            "receiverOwnershipConfidence": p.get("receiverOwnershipConfidence", 0),
+            "senderOwnershipConfidence": p.get("senderOwnershipConfidence", 0),
+        },
+        "reviewStatus": {
+            "needsReview": bool(p.get("needsReview", True)),
+            "senderNeedsReview": bool(p.get("senderNeedsReview", True)),
+            "reviewReasons": p.get("reviewReasons") or [],
+        },
+    }
+
+
 @app.post("/api/test-lab/run")
 def run_test_lab_case(request: Request, req: TestLabCaseRequest) -> Dict[str, Any]:
     _check_rate_limit(request, "test_lab", TEST_LAB_RATE_LIMIT)

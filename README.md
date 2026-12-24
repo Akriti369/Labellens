@@ -52,14 +52,15 @@ For detailed design decisions, folder structure, and root-cause notes, see [docs
 - **CPU-Only OCR & Barcodes:** Runs `PP-LCNet_x1_0_doc_ori`, `PP-OCRv5_mobile_det`, `en_PP-OCRv5_mobile_rec`, and `ZXing-C++ 2.3.0` on CPU, initialized once at FastAPI startup.
 - **Ownership-First Dual-Party Parsing:** Separates `receiver`, `sender`, `buyer`, `courier`, and `tracking` blocks across vertical, reversed, and side-by-side layouts so sender/buyer/AWB numbers never leak into receiver fields.
 - **Semantic & Postal Validation:** Filters payment (`COD`), hub (`HUB:`), and sample banners without corrupting words like `Model` or `Pharmacy`, and validates locations offline against `19,238` Indian PIN codes (`data/postal/in_postal_directory.json`, GeoNames CC BY 4.0) without fabricating missing fields.
-- **3-Column Workspace, Test Lab & Evaluation:** Side-by-side Parcel Preview, Receiver Details, and Sender Details with bounding-box highlighting, canonical Test Lab fixtures, and anonymized evaluation reporting.
+- **3-Column Workspace, Exports & Test Lab:** Side-by-side Parcel Preview, Receiver Details, and Sender Details with bounding-box highlighting, `Copy Receiver/Sender Details`, and a compact `Export` menu (`Copy JSON`, `Download JSON`, `Download CSV` with formula-injection protection) reflecting manual edits.
+- **OMS API Integration:** `POST /api/extract` returns a minimal business JSON schema without raw OCR, bounding boxes, or Base64 images.
 
 ## Evaluation Summary
 
 | Benchmark / Suite | Result | Notes |
 |---|---|---|
-| **Bun Parser Suite** (`bun.cmd test server/src/modules/label-scan/domain`) | **44 / 44 pass** (`222` assertions) | Includes Page 8 acceptance & canonical Test Lab fixtures |
-| **Pytest OCR API Suite** (`pytest server/ocr/test_ocr_api.py`) | **10 / 10 pass** | Quality gate, health readiness, and API validation |
+| **Bun Parser & Export Suites** | **51 / 51** parser + **3 / 3** export pass | `255` + `18` assertions (`parse-label.spec.ts`, `businessExport.test.ts`) |
+| **Pytest OCR API Suite** | **12 / 12 pass** | Quality gate, health readiness, `/api/scan`, and `/api/extract` |
 | **Frontend Build** (`cd apps/web && npm.cmd run build`) | **0 errors** | `tsc -b && vite build` |
 | **Verified Synthetic Ground Truth** (`8` unseen labels, `14` fields each) | **8 / 8 fully correct** | `0` sender-phone leakage, `0` missing-field false positives |
 | **Private 80-Image Dataset** (`scripts/evaluate_dataset.py`) | **80 / 80 OCR ok** (`0` failed) | **Extraction coverage** (not accuracy; `0` verified annotations): `78` receiver names, `64` phones, `77` addresses, `69` PINs, `9` sender phones excluded, `0` cross-block assignments, `60.0%` (`48/80`) receiver review rate, `95.0%` (`76/80`) sender review rate |
@@ -82,7 +83,61 @@ cd ..\..\server\ocr
 .\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-Run tests anytime with `bun test server/src/modules/label-scan/domain` and `server\ocr\.venv\Scripts\python.exe -m pytest server\ocr\test_ocr_api.py`.
+Run tests anytime with `bun test server/src/modules/label-scan/domain`, `bun test apps/web/src/utils/businessExport.test.ts`, and `server\ocr\.venv\Scripts\python.exe -m pytest server\ocr\test_ocr_api.py`.
+
+## Docker Compose Deployment (Linux Server)
+
+Minimum recommended server specs: **2 vCPU, 4 GB RAM** (for CPU-only PaddleOCR + Bun), **4 GB free disk**.
+
+```bash
+# Build and start on default port 7860 (or override with LABELLENS_PORT=8080)
+docker compose up -d --build
+
+# Verify readiness
+docker compose ps
+curl -fsS http://127.0.0.1:7860/api/health
+```
+
+- **Troubleshooting:** Allow up to `60s` (`start_period: 60s`) for initial PaddleOCR model loading. View logs with `docker compose logs -f labellens`.
+
+## OMS API Integration (`POST /api/extract`)
+
+External order management systems can extract clean receiver, sender, and shipment fields without receiving raw OCR lines, bounding boxes, or Base64 image strings:
+
+```bash
+curl -X POST http://127.0.0.1:7860/api/extract -F "file=@synthetic_label.jpg"
+```
+
+```json
+{
+  "receiver": {
+    "name": "Example Buyer",
+    "phone": null,
+    "alternatePhones": [],
+    "landlinePhone": null,
+    "address": "12 Sample Road, Pune, Maharashtra",
+    "city": "Pune",
+    "pinCode": "411045",
+    "state": "Maharashtra",
+    "country": null,
+    "cityStateVerified": true
+  },
+  "sender": {
+    "name": "Demo Dispatch Hub",
+    "phone": "9876543210",
+    "alternatePhones": [],
+    "landlinePhone": null,
+    "address": "Plot 5, Indore, Madhya Pradesh",
+    "city": "Indore",
+    "pinCode": "452010",
+    "state": "Madhya Pradesh",
+    "country": null
+  },
+  "shipment": { "awbNumber": "LLTEST000001", "referenceNumber": null },
+  "confidence": { "ocrConfidence": 0.99, "receiverOwnershipConfidence": 0, "senderOwnershipConfidence": 1 },
+  "reviewStatus": { "needsReview": true, "senderNeedsReview": false, "reviewReasons": ["Receiver phone missing — sender phone excluded"] }
+}
+```
 
 ## Limitations & Privacy
 

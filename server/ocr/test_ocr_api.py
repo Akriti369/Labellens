@@ -149,3 +149,36 @@ def test_scan_returns_structured_json_on_ocr_runtime_error(monkeypatch):
         assert "application/json" in resp.headers.get("content-type", "")
         body = resp.json()
         assert body["detail"]["error"] == "ocr_inference_error"
+
+
+def test_extract_oms_endpoint_returns_minimal_business_schema(monkeypatch):
+    def fake_run_ocr(_img):
+        return {
+            "width": 500,
+            "height": 300,
+            "rotationAngle": 0,
+            "lines": [
+                {"text": "To: Demo Buyer", "score": 0.99, "box": [10, 10, 220, 35]},
+                {"text": "12 Sample Road, Pune, Maharashtra 411045", "score": 0.99, "box": [10, 45, 380, 70]},
+                {"text": "From: Demo Seller", "score": 0.99, "box": [10, 100, 220, 125]},
+                {"text": "Mobile: 9876543210", "score": 0.99, "box": [10, 135, 220, 160]},
+            ],
+            "barcodes": [],
+            "ocrTimeMs": 12.0,
+        }
+
+    monkeypatch.setattr("app.ocr_engine.run_ocr", fake_run_ocr)
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/extract?bypass_cache=true",
+            files={"file": ("oms.jpg", _make_jpeg_bytes(brightness=245, with_text=True), "image/jpeg")},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert set(body.keys()) == {"receiver", "sender", "shipment", "confidence", "reviewStatus"}
+        assert body["receiver"]["name"] == "Demo Buyer"
+        assert body["receiver"]["phone"] is None
+        assert body["sender"]["phone"] == "9876543210"
+        assert body["reviewStatus"]["needsReview"] is True
+        assert "uprightImageDataUrl" not in body
+        assert "ocr" not in body
