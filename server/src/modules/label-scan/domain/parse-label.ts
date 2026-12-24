@@ -24,16 +24,16 @@ import {
 } from "./semantic-validator";
 
 const RECEIVER_HEADING_RE =
-  /^\s*(?:to|ship\s*to|shipping\s*(?:to|address)|shiping\s*(?:to|address)|consignee(?:\s*\(\s*ship\s*to\s*\))?|consigne|rec(?:ei|ie)ver|recevier|rec[ei]pient|deliver\s*to|deliv[ae]ry\s*address|drop[\s\-]*off\s*address|drop[\s\-]*off(?=\s*[:,-]|$)|destination\s*address)(?:\s*\/\s*(?:ship\s*to|shipping\s*address|delivery\s*address|drop[\s\-]*off(?:\s*address)?))?\b\s*[:,-]?\s*(.*)$/i;
+  /^\s*(?:to|ship\s*to|shipping\s*(?:to|address)|shiping\s*(?:to|address)|consignee(?:\s*\(\s*ship\s*to\s*\))?|consigne|rec(?:ei|ie)ver|recevier|rec[ei]pient(?:\s*address)?|cus[tl1]omer\s*(?:address|details)|deliver\s*to|deliv[ae]ry\s*address|drop[\s\-]*off\s*address|drop[\s\-]*off(?=\s*[:,-]|$)|destination\s*address)(?:\s*\/\s*(?:ship\s*to|shipping\s*address|delivery\s*address|drop[\s\-]*off(?:\s*address)?))?\b\s*[:,-]?\s*(.*)$/i;
 
 const PURE_RECEIVER_ANCHOR_RE =
-  /^(?:to|ship\s*to|shipping\s*(?:to|address)|shiping\s*(?:to|address)|consignee(?:\s*\(\s*ship\s*to\s*\))?|consigne|rec(?:ei|ie)ver|recevier|rec[ei]pient|deliver\s*to|deliv[ae]ry\s*address|drop[\s\-]*off(?:\s*address)?|destination\s*address)(?:\s*\/\s*(?:ship\s*to|shipping\s*address|delivery\s*address|drop[\s\-]*off(?:\s*address)?))?\s*[:,-]*$/i;
+  /^(?:to|ship\s*to|shipping\s*(?:to|address)|shiping\s*(?:to|address)|consignee(?:\s*\(\s*ship\s*to\s*\))?|consigne|rec(?:ei|ie)ver|recevier|rec[ei]pient(?:\s*address)?|cus[tl1]omer\s*(?:address|details)|deliver\s*to|deliv[ae]ry\s*address|drop[\s\-]*off(?:\s*address)?|destination\s*address)(?:\s*\/\s*(?:ship\s*to|shipping\s*address|delivery\s*address|drop[\s\-]*off(?:\s*address)?))?\s*[:,-]*$/i;
 
 const SENDER_HEADING_RE =
-  /^\s*(?:from|send[ae]r|shipp?[ae]r|return\s*to|dispatch\s*address|shipped\s*(?:from|by)|return\s*address|pick[\s\-]*up\s*address|pick[\s\-]*up(?=\s*[:,-]|$)|origin\s*address|seller\s*address|seller(?=\s*[:,-]|$)|sold\s*by)\b\s*[:,-]?\s*(.*)$/i;
+  /^\s*(?:from|send[ae]r|shipp?[ae]r|if\s+(?:not\s+delivered|undelivered)(?:\s*,?\s*please)?\s*,?\s*return\s*to|in\s+case\s+of\s+non[\s\-]*delivery(?:\s*,?\s*please)?\s*,?\s*return\s*to|undelivered\s*,?\s*return\s*to|return\s+if\s+undelivered\s*to|return\s*to|dispatch\s*address|shipped\s*(?:from|by)|return\s*address|pick[\s\-]*up\s*address|pick[\s\-]*up(?=\s*[:,-]|$)|origin\s*address|seller\s*address|seller(?=\s*[:,-]|$)|sold\s*by)\b\s*[:,-]?\s*(.*)$/i;
 
 const PURE_SENDER_ANCHOR_RE =
-  /^(?:from|send[ae]r|shipp?[ae]r|return\s*to|dispatch\s*address|shipped\s*(?:from|by)|return\s*address|pick[\s\-]*up(?:\s*address)?|origin\s*address|seller(?:\s*address)?|sold\s*by)\s*[:,-]*$/i;
+  /^(?:from|send[ae]r|shipp?[ae]r|if\s+(?:not\s+delivered|undelivered)(?:\s*,?\s*please)?\s*,?\s*return\s*to|in\s+case\s+of\s+non[\s\-]*delivery(?:\s*,?\s*please)?\s*,?\s*return\s*to|undelivered\s*,?\s*return\s*to|return\s+if\s+undelivered\s*to|return\s*to|dispatch\s*address|shipped\s*(?:from|by)|return\s*address|pick[\s\-]*up(?:\s*address)?|origin\s*address|seller(?:\s*address)?|sold\s*by)\s*[:,-]*$/i;
 
 const BUYER_HEADING_RE =
   /^\s*(?:buyer(?:\s*\(\s*bill\s*to\s*\))?|bill\s*to|billing\s*address)\b\s*[:,-]?\s*(.*)$/i;
@@ -218,10 +218,15 @@ function mergeSameRowPieces(lines: OCRLine[]): OCRLine[] {
       const isSplitHeadingPair =
         /^(?:ship|return|deliver|bill|sold|dispatch|pickup|origin)$/i.test(prev.text.trim()) &&
         /^(?:to|from|by|address)\s*[:,-]*$/i.test(line.text.trim());
+      const crossesAddressColumn =
+        prev.text.trim().split(/\s+/).length >= 4 &&
+        ADDRESS_EVIDENCE_RE.test(prev.text) &&
+        horizontalGap > avgH * 0.4;
       const crossesBoundary =
         (!isSplitHeadingPair && nextHasHeading) ||
         nextStartsPhoneCaption ||
         prevMeta !== nextMeta ||
+        crossesAddressColumn ||
         (prevHasHeading && horizontalGap > avgH * 0.45);
 
       // Join only close same-row pieces; never merge across semantic block headings, metadata, or columns
@@ -391,6 +396,10 @@ function attachAdjacentUnknownBlocks(
       const headingTop = tb.lines[0]?.box[1] ?? tb.box[1];
       const isPinLineAboveReceiver = targetRole === "receiver" && PIN_RE.test(joined) && unk.lines.length <= 2;
       if (tb.heading && unk.box[3] <= headingTop + avgH * 0.25 && !isPinLineAboveReceiver) continue;
+      const xGap = Math.max(0, tb.box[0] - unk.box[2], unk.box[0] - tb.box[2]);
+      const hOverlap = horizontalOverlapRatio(tb.box, unk.box);
+      if (hOverlap <= 0.1 && xGap > avgH * 1.2) continue;
+
       const d = boxDistance(tb.box, unk.box);
       if (d < bestDist) {
         bestDist = d;
@@ -827,7 +836,7 @@ function extractPartyDetails(targetLines: OCRLine[]): {
               !/^(?:pin(?:\s*code)?|pincode|india|dist|district)$/i.test(p)
           );
         if (parts.length > 0) {
-          const candidate = parts[parts.length - 1];
+          const candidate = parts[parts.length - 1].replace(/[.,;\-]+$/, "").trim();
           const abbrState = STATE_ABBR_MAP[candidate.toUpperCase()];
           const isState =
             INDIAN_STATES.some((s) => s.toLowerCase() === candidate.toLowerCase()) ||
@@ -923,11 +932,16 @@ function extractPartyDetails(targetLines: OCRLine[]): {
     if (isExplicitCourierBranding && !name && addressParts.length === 0) {
       continue;
     }
+    const isInstructionalOrHeading =
+      /\b(?:if\s+(?:not\s+delivered|undelivered)|non[\s\-]*delivery|return\s+to|customer\s+(?:address|details)|courier\s+routing)\b/i.test(
+        strippedContact
+      );
     if (
       !name &&
       rawLine.score >= 0.6 &&
       !PIN_RE.test(text) &&
       !isExplicitCourierBranding &&
+      !isInstructionalOrHeading &&
       !looksLikeAddressLine &&
       !looksLikeShortCode &&
       !isStateOnly &&
@@ -958,11 +972,18 @@ function extractPartyDetails(targetLines: OCRLine[]): {
       continue;
     }
 
-    // Preserve legitimate building/plot/floor/locality address lines (including short numeric tokens)
+    // Preserve legitimate building/plot/floor/locality address lines while avoiding exact duplicates
     if (strippedContact.length >= 2 || /^\d+[a-z]?$/i.test(strippedContact)) {
-      addressParts.push(strippedContact);
-      addressScores.push(rawLine.score);
-      addressBoxes.push(rawLine.box);
+      const normPart = strippedContact.toLowerCase().replace(/\s+/g, " ").trim();
+      const alreadyIncluded = addressParts.some((existing) => {
+        const normExisting = existing.toLowerCase().replace(/\s+/g, " ").trim();
+        return normExisting === normPart || (normPart.length >= 6 && normExisting.includes(normPart));
+      });
+      if (!alreadyIncluded) {
+        addressParts.push(strippedContact);
+        addressScores.push(rawLine.score);
+        addressBoxes.push(rawLine.box);
+      }
     }
   }
 
@@ -1038,8 +1059,10 @@ function extractAwbAndReference(
     const line = orderedLines[i];
     const next = orderedLines[i + 1];
     if (!awbNumber) {
-      const awbMatch = line.text.match(/\b(?:awb|waybill|tracking)\s*[:.#-]?\s*([A-Z0-9]{8,20})\b/i);
-      if (awbMatch) {
+      const awbMatch = line.text.match(
+        /\b(?:awb|waybill|tracking|consignment|docket)\s*(?:no\.?|number|id)?\s*[:.#-]?\s*([A-Z0-9][A-Z0-9\-]{6,22})\b/i
+      );
+      if (awbMatch && (awbMatch[1].match(/\d/g)?.length ?? 0) >= 4) {
         awbNumber = awbMatch[1];
         awbScore = line.score;
         awbBox = line.box;
@@ -1076,6 +1099,19 @@ function extractAwbAndReference(
         referenceNumber = refMatch[1];
         refScore = line.score;
         refBox = line.box;
+      }
+    }
+  }
+
+  // Fallback: standalone alphanumeric tracking ID (e.g. VL0086416018205) when no labelled AWB matched
+  if (!awbNumber) {
+    for (const line of orderedLines) {
+      const t = line.text.trim();
+      if (line.score >= 0.85 && /^[A-Z]{2,5}\d{8,16}$/.test(t)) {
+        awbNumber = t;
+        awbScore = line.score;
+        awbBox = line.box;
+        break;
       }
     }
   }

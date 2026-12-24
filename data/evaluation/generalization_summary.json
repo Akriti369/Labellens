@@ -10,8 +10,8 @@
     "senderLeakageRate": 0.0,
     "manualReviewCount": 3,
     "manualReviewRate": 0.3,
-    "avgLatencyMs": 2357.66,
-    "medianLatencyMs": 2429.89,
+    "avgLatencyMs": 5321.39,
+    "medianLatencyMs": 4342.96,
     "ocrRecognitionErrors": 1,
     "parserAssignmentErrors": 0,
     "fields": {
@@ -116,8 +116,8 @@
     "senderLeakageRate": 0.0,
     "manualReviewCount": 8,
     "manualReviewRate": 0.4444,
-    "avgLatencyMs": 4808.53,
-    "medianLatencyMs": 4488.55,
+    "avgLatencyMs": 5402.51,
+    "medianLatencyMs": 4825.82,
     "ocrRecognitionErrors": 2,
     "parserAssignmentErrors": 3,
     "fields": {
@@ -222,8 +222,8 @@
     "senderLeakageRate": 0.0,
     "manualReviewCount": 11,
     "manualReviewRate": 0.3929,
-    "avgLatencyMs": 3933.22,
-    "medianLatencyMs": 3710.43,
+    "avgLatencyMs": 5373.54,
+    "medianLatencyMs": 4704.01,
     "ocrRecognitionErrors": 3,
     "parserAssignmentErrors": 3,
     "fields": {

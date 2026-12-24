@@ -815,4 +815,53 @@ describe("Generalization: Headings, Same-Line Name+Phone, Tables & International
     expect(res.fieldConfidence.name).toBeLessThan(0.95);
     expect(res.fieldConfidence.phone).toBeLessThanOrEqual(0.99);
   });
+
+  test("recognizes Customer Address and If undelivered return to with right-column courier metadata", () => {
+    const lines: OCRLine[] = [
+      { text: "Customer Address", score: 0.98, box: [20, 20, 220, 45] },
+      { text: "Nikhil Joshi", score: 0.98, box: [20, 52, 200, 76] },
+      { text: "Flat 9B, Palm Residency", score: 0.97, box: [20, 84, 300, 108] },
+      { text: "Bhopal, Madhya Pradesh 462016", score: 0.98, box: [20, 116, 360, 140] },
+      { text: "Bhopal, Madhya Pradesh", score: 0.95, box: [20, 146, 260, 170] },
+      { text: "If undelivered, return to:", score: 0.97, box: [20, 220, 280, 244] },
+      { text: "Apex Fulfillment Center", score: 0.98, box: [20, 252, 290, 276] },
+      { text: "Plot 12, Industrial Area, Indore", score: 0.97, box: [20, 284, 360, 308] },
+      { text: "Indore, Madhya Pradesh 452010", score: 0.98, box: [20, 316, 350, 340] },
+      { text: "BOM/BPL/04", score: 0.99, box: [460, 40, 620, 66] },
+      { text: "Pickup Date: 24-Dec-2026", score: 0.98, box: [460, 80, 700, 104] },
+      { text: "AWB: VL0098123456", score: 0.99, box: [460, 120, 680, 146] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Nikhil Joshi");
+    expect(res.receiverPhone).toBeNull();
+    expect(res.pinCode).toBe("462016");
+    expect(res.city).toBe("Bhopal");
+    expect(res.state).toBe("Madhya Pradesh");
+    expect(res.receiverAddress).not.toContain("BOM/BPL/04");
+    expect(res.receiverAddress).not.toContain("Pickup Date");
+    // No duplicated Bhopal, Madhya Pradesh
+    expect(res.receiverAddress?.match(/Bhopal,\s*Madhya Pradesh/gi)?.length ?? 0).toBe(1);
+    expect(res.senderName).toBe("Apex Fulfillment Center");
+    expect(res.senderPinCode).toBe("452010");
+    expect(res.awbNumber).toBe("VL0098123456");
+    expect(res.needsReview).toBe(true);
+  });
+
+  test("handles In case of non-delivery return to and Recipient Address without selecting headings as names", () => {
+    const lines: OCRLine[] = [
+      { text: "Recipient Address:", score: 0.97, box: [20, 20, 230, 45] },
+      { text: "Ritu Sharma", score: 0.98, box: [20, 52, 190, 76] },
+      { text: "22 MG Road, Camp", score: 0.97, box: [20, 84, 260, 108] },
+      { text: "Pune, Maharashtra 411001", score: 0.98, box: [20, 116, 320, 140] },
+      { text: "Mob: 9822011223", score: 0.98, box: [20, 148, 220, 172] },
+      { text: "In case of non-delivery, return to", score: 0.96, box: [20, 220, 360, 244] },
+      { text: "Deccan Warehouse", score: 0.97, box: [20, 252, 240, 276] },
+      { text: "Hyderabad 500001", score: 0.97, box: [20, 284, 220, 308] },
+    ];
+    const res = parseLabel(lines, [], []);
+    expect(res.receiverName).toBe("Ritu Sharma");
+    expect(res.receiverPhone).toBe("9822011223");
+    expect(res.senderName).toBe("Deccan Warehouse");
+    expect(res.senderPinCode).toBe("500001");
+  });
 });

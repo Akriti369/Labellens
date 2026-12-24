@@ -35,12 +35,12 @@ export const NON_INDIAN_INTL_PHONE_RE =
 export const TOLL_FREE_RE = /\b1800[\s\-]?\d{3,4}[\s\-]?\d{3,4}\b/g;
 
 const PAYMENT_METADATA_RE =
-  /^\s*(?:cod|cash\s+on\s+delivery|prepaid|ppd|collect\s+amount|amount\s+due|total\s+amount|declared\s+value|bill\s+value)\b(?:\s*[:.\-\/]|\s+(?:inr|rs\.?|₹|\d)|$)/i;
+  /^\s*(?:cod|cash\s+on\s+delivery|prepaid|ppd|collect\s+amount|amount\s+due|total\s+amount|declared\s+value|bill\s+value|check\s+(?:the\s+)?payable\s+amount(?:\s+on\s+(?:the\s+)?app)?)\b(?:\s*[:.\-\/]|\s+(?:inr|rs\.?|₹|\d)|$)/i;
 
 const CURRENCY_ONLY_RE = /^\s*(?:inr|rs\.?|₹)\s*\d[\d,.]*\s*$/i;
 
 const HUB_ROUTING_RE =
-  /^\s*(?:hub|origin\s*hub|dest(?:ination)?\s*hub|sort(?:ing)?\s*code|route(?:\s*code)?|station(?:\s*code)?|bag\s*(?:no|id)|manifest\s*(?:no|id)|run\s*(?:no|id))\s*[:.\-#]?\s*[A-Z0-9\-/]+\s*$/i;
+  /^\s*(?:hub|origin\s*hub|dest(?:ination)?\s*hub|sort(?:ing)?\s*code|rout(?:e|ing)(?:\s*code)?|station(?:\s*code)?|bag\s*(?:no|id)|manifest\s*(?:no|id)|run\s*(?:no|id))\s*[:.\-#]?\s*[A-Z0-9\-/]+\s*$|^\s*[A-Z0-9]{1,5}\/[A-Z0-9]{2,5}(?:\/[A-Z0-9]{2,5}){0,2}\s*$|^\s*[A-Z]{2,4}-[A-Z0-9]{2,4}\s*$/i;
 
 const TRACKING_METADATA_RE =
   /\b(?:awb|waybill|air\s*waybill|e[\s-]*way\s*bill|tracking(?:\s*(?:no|number|id))?|docket(?:\s*(?:no|number))?|consignment\s*(?:no|number)|lr\s*(?:no|number)|dispatch\s*doc|other\s*references?|reference\s*(?:no|number)|ref\.?\s*(?:no|number)|order\s*(?:no|number)|serial\s*(?:no|number)|invoice\s*(?:no|number)|gst(?:in)?|pan\s*no)\b/i;
@@ -49,7 +49,7 @@ const INVOICE_METADATA_RE =
   /^(?:mode\s*\/?\s*terms\s*of\s*payment|.*terms\s*of\s*pay\w*|invoice\s*no|dated|delivery\s*note(?:\s*no|\s*date)?|buyer'?s?\s*order\s*no|dispatch\s*doc\s*no|dispatched\s*through|destination|other\s*references?|terms\s*of\s*delivery|terms\s*&\s*conditions|tax\s*invoice|original\s*for\s*consignee|advance|30\s*days|sl\.?\s*no|hsn\/sac|gst\s*rate|amount|quantity)\b/i;
 
 const WEIGHT_OR_DATE_METADATA_RE =
-  /^\s*(?:(?:gross\s+|net\s+|vol\.?\s*)?(?:weight|wt\.?)|dimensions?|dims?|pieces|pcs|qty|ship\s*date|pickup\s*date|invoice\s*date|order\s*date|delivery\s*(?:date|slot|window|time)|expected\s*delivery|ship\s*by|dispatch\s*by|time\s*slot|slot|eta|date)\s*[:.\-]\s*.+$/i;
+  /^\s*(?:(?:gross\s+|net\s+|vol\.?\s*)?(?:weight|wt\.?)|dimensions?|dims?|pieces|pcs|qty|ship\s*date|pickup(?:\s*date)?|invoice\s*date|order\s*date|delivery\s*(?:date|slot|window|time)|expected\s*delivery|ship\s*by|dispatch\s*by|time\s*slot|slot|eta|date)\s*[:.\-]\s*.+$|^\s*(?:pickup|ship|dispatch|order)\s*(?:date)?\s+\d{1,2}[\/\-](?:\d{1,2}|[A-Za-z]{3})[\/\-]\d{2,4}\s*$/i;
 
 const PRODUCT_TABLE_OR_PRICE_RE =
   /^\s*(?:sku|product(?:\s+name)?|item(?:\s+name|\s+description)?|unit\s*price|mrp|discount|cgst|sgst|igst|subtotal|sub\s*total|grand\s*total|net\s*amount|total\s*amount)\b|^\s*\d+\s*x\s+[A-Za-z]|^\s*(?:mrp|price|rate|total|subtotal|grand\s*total|cod\s*amount|amt)\s*[:.\-]?\s*(?:inr|rs\.?|₹)?\s*\d[\d,.]*\s*$/i;
